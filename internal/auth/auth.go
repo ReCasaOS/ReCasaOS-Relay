@@ -124,16 +124,18 @@ func verifyBox(r *http.Request, now time.Time) (ed25519.PublicKey, error) {
 // dropOldest deletes the tenth (at least one) of seen closest to expiry: those signatures are the
 // nearest to failing the time check anyway. O(n log n) once per maxSeen/10 insertions. mu is held.
 func dropOldest() {
-	exps := make([]time.Time, 0, len(seen))
-	for _, exp := range seen {
-		exps = append(exps, exp)
+	type used struct {
+		sig string
+		exp time.Time
 	}
-	slices.SortFunc(exps, time.Time.Compare)
-	cut := exps[len(exps)/10]
-	for k, exp := range seen {
-		if !exp.After(cut) {
-			delete(seen, k)
-		}
+	all := make([]used, 0, len(seen))
+	for sig, exp := range seen {
+		all = append(all, used{sig, exp})
+	}
+	slices.SortFunc(all, func(a, b used) int { return a.exp.Compare(b.exp) })
+	// A count, not a cut-off time: box times are whole seconds, so many signatures expire together.
+	for _, u := range all[:max(len(all)/10, 1)] {
+		delete(seen, u.sig)
 	}
 }
 

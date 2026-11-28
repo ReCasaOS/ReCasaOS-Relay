@@ -405,3 +405,34 @@ func TestSeenIsBounded(t *testing.T) {
 		t.Fatalf("newest signature replayed: %v", err)
 	}
 }
+
+// Box times are whole seconds, so many signatures expire together: a full seen still loses a tenth.
+func TestSeenDropsATenthWhenExpiriesAreEqual(t *testing.T) {
+	resetSeen()
+	defer func(n int) { maxSeen = n }(maxSeen)
+	maxSeen = 20
+	var reqs []*http.Request
+	for range 21 { // the 21st finds seen full
+		pub, priv := keys(t)
+		r := signed(t, pub, priv, t0) // one box time: one expiry
+		if _, err := VerifyBox(r, t0); err != nil {
+			t.Fatal(err)
+		}
+		reqs = append(reqs, r)
+	}
+	var kept []*http.Request
+	mu.Lock()
+	for _, r := range reqs[:20] {
+		sig, _ := enc.DecodeString(r.Header.Get("X-Box-Signature"))
+		if _, ok := seen[string(sig)]; ok {
+			kept = append(kept, r)
+		}
+	}
+	mu.Unlock()
+	if len(kept) != 18 {
+		t.Fatalf("%d of the 20 signatures kept, want 18", len(kept))
+	}
+	if _, err := VerifyBox(kept[0], t0); !errors.Is(err, errReplay) {
+		t.Fatalf("a kept signature sent again: err = %v, want errReplay", err)
+	}
+}
