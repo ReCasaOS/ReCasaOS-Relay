@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,6 +20,7 @@ import (
 var (
 	readChunk   = 64 << 10
 	followEvery = 500 * time.Millisecond
+	followKeep  = 1200 // looks a followed file may be missing before it is let go: 10 minutes
 )
 
 const maxLine = 1 << 20 // longer lines are skipped, not buffered
@@ -400,12 +402,17 @@ func (r *Reader) Page(ctx context.Context, q Query, before time.Time, n int) (en
 // tail follows one file by identity, so a renamed (rolled) file keeps its
 // place.
 type tail struct {
-	f     *os.File
-	info  os.FileInfo
-	caddy bool
-	off   int64
-	carry []byte // a line not finished yet
-	seen  bool
+	f      *os.File
+	info   os.FileInfo
+	caddy  bool
+	off    int64
+	carry  []byte // a line not finished yet
+	seen   bool
+	missed int // looks in a row that did not find the file
+	// In a file first read after the follower's first look, the lines up to
+	// after are not sent: skipped counts them.
+	after   string
+	skipped int
 }
 
 // read appends the matching entries of the lines written up to size.
@@ -421,7 +428,13 @@ func (t *tail) read(size int64, f *filter, out []Entry) []Entry {
 			t.carry = nil
 		}
 		for _, line := range bytes.Split(data[:i+1], []byte{'\n'}) {
-			if e, ok := parseLine(line, t.caddy); ok && f.match(&e) {
+			e, ok := parseLine(line, t.caddy)
+			if !ok {
+				continue
+			}
+			if e.Time <= t.after {
+				t.skipped++
+			} else if f.match(&e) {
 				out = append(out, e)
 			}
 		}
@@ -434,10 +447,20 @@ func (t *tail) read(size int64, f *filter, out []Entry) []Entry {
 
 // Follow sends to out the entries matching q written from now on, in every
 // file of Dirs and in files appearing later, polling every 500 ms. A file
-// that shrank (started over) is read again from its start. It returns when
-// ctx ends; out is not closed.
+// that shrank (started over) is read again from its start. A file that is
+// not found for a while (its folder could not be read, a mount went away)
+// keeps its place for followKeep looks. A file first read after the first
+// look is read from its start without the lines older than the follower:
+// those were there before, in a file that could not be read then. It
+// returns when ctx ends; out is not closed.
 func (r *Reader) Follow(ctx context.Context, q Query, out chan<- Entry) {
 	f := newFilter(q)
+	now := r.Now
+	if now == nil {
+		now = time.Now
+	}
+	// The millisecond before: a line of the follower's own millisecond is new.
+	start := now().Add(-time.Millisecond).UTC().Format(timeLayout)
 	var tails []*tail
 	defer func() {
 		for _, t := range tails {
@@ -469,6 +492,8 @@ func (r *Reader) Follow(ctx context.Context, q Query, out chan<- Entry) {
 				t := &tail{f: fh, info: info, caddy: fl.caddy}
 				if first {
 					t.off = info.Size() // from now on
+				} else {
+					t.after = start
 				}
 				tails, i = append(tails, t), len(tails)
 			}
@@ -478,12 +503,24 @@ func (r *Reader) Follow(ctx context.Context, q Query, out chan<- Entry) {
 				t.off, t.carry = 0, nil
 			}
 			batch = t.read(info.Size(), &f, batch)
+			if t.after != "" && t.off >= info.Size() { // caught up: what follows is new
+				if t.skipped > 0 {
+					// Through log, so the journal keeps the moment: what kept the file from being read is still to be found.
+					log.Printf("journal: the live view started to read %s late: %d lines older than the view were left out", filepath.Base(fl.name), t.skipped)
+				}
+				t.after, t.skipped = "", 0
+			}
 		}
 		tails = slices.DeleteFunc(tails, func(t *tail) bool {
-			if !t.seen {
-				t.f.Close()
+			if t.seen {
+				t.missed = 0
+				return false
 			}
-			return !t.seen
+			if t.missed++; t.missed <= followKeep {
+				return false // not found this time: it keeps its place, in case it comes back
+			}
+			t.f.Close()
+			return true
 		})
 		slices.SortStableFunc(batch, func(a, b Entry) int { return strings.Compare(a.Time, b.Time) })
 		for _, e := range batch {

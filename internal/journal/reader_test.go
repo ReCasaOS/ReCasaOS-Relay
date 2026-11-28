@@ -258,7 +258,8 @@ func TestFollowSeesNewLinesAndNewDayFile(t *testing.T) {
 	out := make(chan Entry, 100)
 	done := make(chan struct{})
 	go func() {
-		(&Reader{Dirs: []string{share, front}}).Follow(ctx, Query{Src: []string{"share", "front"}}, out)
+		// The fixture's clock: a file that appears later is new when its lines are not older than the follower.
+		(&Reader{Dirs: []string{share, front}, Now: func() time.Time { return at(0) }}).Follow(ctx, Query{Src: []string{"share", "front"}}, out)
 		close(done)
 	}()
 	defer func() { cancel(); <-done }()
