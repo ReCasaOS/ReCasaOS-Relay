@@ -570,7 +570,7 @@ For `relay.recasaos.org` (Scaleway host, observed 2026-11-09): `front` publishes
 
    ```
    docker compose version   # 2.24.4 or later, for !reset / !override
-   docker compose -f compose.yaml -f compose.tls.yaml -f compose.share.yaml run --rm front caddy validate --config /etc/caddy/Caddyfile
+   docker compose -f compose.yaml -f compose.tls.yaml -f compose.share.yaml run --rm --no-deps front caddy validate --config /etc/caddy/Caddyfile   # --no-deps: the check starts no other service
    ```
 
 3. The switch:
