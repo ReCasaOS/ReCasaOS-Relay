@@ -134,6 +134,8 @@ func TestFollowLeavesOutTheOldLinesAfterALongLoss(t *testing.T) {
 		appendLines(t, other, jsonLine(Entry{Time: stampOf(at(111 + i)), Src: "front", Msg: w}))
 		wantOnly(t, out, w)
 	}
+	// A file that had kept its place would send this line, whatever its time.
+	appendLines(t, hidden, jsonLine(Entry{Time: stampOf(at(50)), Src: "relay", Msg: "stamped before the follower"}))
 	if err := os.Rename(hidden, day); err != nil {
 		t.Fatal(err)
 	}

@@ -511,6 +511,10 @@ func (r *Reader) Follow(ctx context.Context, q Query, out chan<- Entry) {
 				t.after, t.skipped = "", 0
 			}
 		}
+		// shortcut: a hidden file and a deleted one look the same from here, so both are kept followKeep looks (a
+		// deleted one holds its disk space that long). A file that comes back later is one found late: its lines
+		// since the follower started are sent again. One started over while missing goes on at its old place. Tell
+		// a deleted file by its link count if any of this shows.
 		tails = slices.DeleteFunc(tails, func(t *tail) bool {
 			if t.seen {
 				t.missed = 0
