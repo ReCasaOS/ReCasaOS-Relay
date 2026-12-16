@@ -121,6 +121,7 @@ func New(cfg Config, deps Deps) http.Handler {
 		mux.HandleFunc("GET /v1/fleets/{id}", h.fleetStatus)
 		mux.HandleFunc("DELETE /v1/fleets/{id}/nodes/{hostname}", h.removeNode)
 		mux.HandleFunc("DELETE /v1/fleets/{id}", h.deleteFleet)
+		mux.HandleFunc("POST /v1/fleets/{id}/secret", h.rotateSecret)
 		mux.HandleFunc("PUT /v1/fleets/{id}/nodes/{node}/box-key", cfg.shareEnabled(h.setBoxKey))
 		beats := &heartbeats{}
 		sh := &shareHandler{cfg: cfg, deps: deps, beats: beats,

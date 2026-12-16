@@ -19,6 +19,7 @@ import (
 	"github.com/ReCasaOS/recasaos-relay/internal/auth"
 	"github.com/ReCasaOS/recasaos-relay/internal/fleets"
 	"github.com/ReCasaOS/recasaos-relay/internal/headscale"
+	"github.com/ReCasaOS/recasaos-relay/internal/journal"
 	"github.com/ReCasaOS/recasaos-relay/internal/ratelimit"
 	"github.com/ReCasaOS/recasaos-relay/internal/store"
 )
@@ -372,6 +373,50 @@ func (h *fleetsHandler) fleetStatus(w http.ResponseWriter, r *http.Request) {
 		state = "quota"
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"nodes": out, "nodes_max": h.cfg.NodesPerFleet, "state": state})
+}
+
+// rotateSecret handles POST /v1/fleets/{id}/secret: the current secret (Authorization: Bearer)
+// replaces itself with the one in the body, {"secret": "<64 lowercase hex>"}, which the caller
+// makes and keeps before it calls. 204: the body's secret is the fleet's from now on, the old one
+// opens nothing. The same call again with the new secret as Bearer answers 204 too, so a caller
+// whose answer was lost retries with the new one and learns where it stands.
+func (h *fleetsHandler) rotateSecret(w http.ResponseWriter, r *http.Request) {
+	f, ok := h.authenticate(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Secret string `json:"secret"`
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<10))
+	if err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
+		return
+	}
+	newHash, valid := "", json.Unmarshal(raw, &body) == nil
+	if valid {
+		newHash, valid = auth.HashSecret(body.Secret)
+	}
+	if !valid {
+		writeError(w, http.StatusBadRequest, "secret: 64 lowercase hex digits")
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), opTimeout)
+	defer cancel()
+	switch err := h.deps.Store.SetSecretHash(ctx, f.ID, f.SecretHash, newHash); {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "fleet not found")
+	case errors.Is(err, store.ErrChanged): // another rotation won: the caller's secret is no longer the fleet's
+		writeError(w, http.StatusConflict, "secret changed meanwhile")
+	case err != nil:
+		log.Printf("fleet %s: rotate secret: %v", f.ID, err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+	default:
+		if newHash != f.SecretHash {
+			h.deps.Journal.Write(journal.Entry{Src: "relay", Event: "secret_rotated", Msg: "fleet " + f.ID})
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // rollback undoes a partly created fleet; failures are logged, nothing more can be done here.
