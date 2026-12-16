@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/ReCasaOS/recasaos-relay/internal/headscale"
+	"github.com/ReCasaOS/recasaos-relay/internal/journal"
 	"github.com/ReCasaOS/recasaos-relay/internal/store"
 )
 
@@ -70,6 +72,9 @@ type Remover struct {
 	Headscale headscale.API
 	Policy    Syncer // nil: the policy is not touched
 	Locks     *Locks
+	// Journal gets one entry per janitor removal, written once the re-check under the lock has
+	// passed and before anything is deleted; nil: none.
+	Journal *journal.Writer
 }
 
 // Remove deletes the fleet from Headscale and the store while holding the fleet's lock.
@@ -129,10 +134,13 @@ func (r *Remover) remove(ctx context.Context, f store.Fleet, idleBefore *time.Ti
 	}
 	if idleBefore != nil {
 		for _, n := range nodes {
-			if n.Online {
+			if n.Online || n.LastSeen.After(*idleBefore) {
 				return false, nil
 			}
 		}
+	}
+	if idleBefore != nil {
+		r.journalRemoval(ctx, f, nodes, noNodes)
 	}
 	for _, n := range nodes {
 		if err := r.Headscale.DeleteNodeByID(ctx, n.ID); err != nil {
@@ -161,4 +169,28 @@ func (r *Remover) remove(ctx context.Context, f store.Fleet, idleBefore *time.Ti
 		}
 	}
 	return true, nil
+}
+
+// journalRemoval records what the janitor is about to remove (a failure after it is logged as usual), so the operator can tell an owner
+// what went and when: the fleet, when it was last active, its nodes and its public share names.
+func (r *Remover) journalRemoval(ctx context.Context, f store.Fleet, nodes []headscale.Node, noNodes bool) {
+	if r.Journal == nil {
+		return
+	}
+	rule := "idle"
+	if noNodes {
+		rule = "empty"
+	}
+	var names []string
+	if rows, err := r.Store.ListNames(ctx); err == nil { // the entry goes without them rather than not at all
+		for _, n := range rows {
+			if n.FleetID == f.ID {
+				names = append(names, n.Name)
+			}
+		}
+	}
+	r.Journal.Write(journal.Entry{Src: "relay", Event: "fleet_removing",
+		Msg: fmt.Sprintf("removing fleet %s (%s rule): created %s, last active %s, %d nodes, share names [%s]",
+			f.ID, rule, f.CreatedAt.UTC().Format(time.RFC3339), f.LastOnline.UTC().Format(time.RFC3339),
+			len(nodes), strings.Join(names, " "))})
 }

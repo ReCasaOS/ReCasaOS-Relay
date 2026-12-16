@@ -37,7 +37,7 @@ type Config struct {
 	KeyRatePerHour       int // join-key requests per hour, per fleet (counted once the secret is verified)
 	AuthRatePerHour      int // fleet requests (join key, status, deletions) per hour, per IP, counted before the secret is checked
 	JoinKeyTTL           time.Duration
-	IdleAfter            time.Duration // a fleet idle this long is deleted
+	IdleAfter            time.Duration // a fleet idle this long is deleted; 0 (IDLE_AFTER=0): never
 	GCEvery              time.Duration // interval of the idle-fleet janitor
 	LoginServer          string        // required: an https URL with no path, see loginServer
 	// TrustedProxyHeader names the header (e.g. X-Forwarded-For) in which a trusted reverse proxy
@@ -202,7 +202,9 @@ func ConfigFromEnv() (Config, error) {
 	if c.JoinKeyTTL, err = envDuration("JOIN_KEY_TTL", 24*time.Hour); err != nil {
 		return c, err
 	}
-	if c.IdleAfter, err = envDuration("IDLE_AFTER", 720*time.Hour); err != nil {
+	if os.Getenv("IDLE_AFTER") == "0" { // the off switch, e.g. while a restored relay waits for its nodes
+		c.IdleAfter = 0
+	} else if c.IdleAfter, err = envDuration("IDLE_AFTER", 720*time.Hour); err != nil {
 		return c, err
 	}
 	if c.GCEvery, err = envDuration("GC_INTERVAL", 10*time.Minute); err != nil {

@@ -104,3 +104,20 @@ func TestInternalUsageRefusesBadSamplesAndStoreFailure(t *testing.T) {
 	e.st.Close()
 	wantStatus(t, e.internal("POST", "/internal/share/usage", `[{"fleet_id":"f","node_id":"1","rx":1,"tx":0}]`, nil), 500, `{"error":"internal error"}`)
 }
+
+// A shared app's tunnel reaches `share` with the box key, not through Headscale: its usage lines
+// must keep the fleet off the janitor's idle list even when every node of it shows offline.
+func TestUsagePostKeepsTheFleetActive(t *testing.T) {
+	e := setupShare(t, nil)
+	old := now0.Add(-90 * 24 * time.Hour)
+	if err := e.st.Touch(context.Background(), e.id, old); err != nil {
+		t.Fatal(err)
+	}
+	body := `[{"fleet_id":"` + e.id + `","node_id":"7","rx":1,"tx":1},{"fleet_id":"` + e.id + `","node_id":"8","rx":0,"tx":0},` +
+		`{"fleet_id":"gone0001","node_id":"9","rx":0,"tx":0}]` // a fleet deleted meanwhile is no error
+	wantStatus(t, e.internal("POST", "/internal/share/usage", body, nil), 204, "")
+	f, err := e.st.Fleet(context.Background(), e.id)
+	if err != nil || !f.LastOnline.After(old) {
+		t.Fatalf("last online %v (%v), want it moved past %v", f.LastOnline, err, old)
+	}
+}

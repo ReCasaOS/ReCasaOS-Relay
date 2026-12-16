@@ -18,7 +18,7 @@ import (
 // interleave with a request for the same fleet.
 type Deps struct {
 	Remover   *fleets.Remover
-	IdleAfter time.Duration // a fleet with no online node for longer than this is deleted
+	IdleAfter time.Duration // a fleet with no online node for longer than this is deleted; 0: never
 	// JoinKeyTTL: a fleet with no node at all, older than twice this and holding no pending join
 	// key, is deleted whatever IdleAfter says (key requests keep its row fresh). Zero: no such rule.
 	JoinKeyTTL time.Duration
@@ -82,21 +82,32 @@ func Tick(ctx context.Context, d Deps) {
 		checked[f.ID] = true
 		pruneBoxKeys(ctx, st, f, nodes)
 		empty[f.ID] = len(nodes) == 0
+		// A node online now, or seen by Headscale since the row's last activity (a phone that came
+		// and went between two passes), moves the fleet's last activity forward.
+		seen := f.LastOnline
 		for _, n := range nodes {
 			if n.Online {
 				online[f.ID] = true // even if Touch fails below: the row is stale, the fleet is not idle
-				if err := st.Touch(ctx, f.ID, now); err != nil && !errors.Is(err, store.ErrNotFound) {
-					log.Printf("gc: fleet %s: touch: %v", f.ID, err)
-				}
+				seen = now
 				break
+			}
+			if n.LastSeen.After(seen) && !n.LastSeen.After(now) {
+				seen = n.LastSeen
+			}
+		}
+		if seen.After(f.LastOnline) {
+			if err := st.Touch(ctx, f.ID, seen); err != nil && !errors.Is(err, store.ErrNotFound) {
+				log.Printf("gc: fleet %s: touch: %v", f.ID, err)
 			}
 		}
 	}
 
+	var idle []string
 	cutoff := now.Add(-d.IdleAfter)
-	idle, err := st.IdleFleets(ctx, cutoff)
-	if err != nil {
-		log.Printf("gc: idle fleets: %v", err)
+	if d.IdleAfter > 0 { // 0: the idle rule is off (with a cutoff of now, every offline fleet would go)
+		if idle, err = st.IdleFleets(ctx, cutoff); err != nil {
+			log.Printf("gc: idle fleets: %v", err)
+		}
 	}
 	for _, id := range idle {
 		// Never delete on a guess: a fleet whose nodes could not be read this pass may well be online.

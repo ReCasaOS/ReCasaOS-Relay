@@ -201,3 +201,16 @@ func TestConfigFromEnvShareDomain(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigIdleAfterZeroIsOff(t *testing.T) {
+	t.Setenv("LOGIN_SERVER", "https://relay.example")
+	t.Setenv("IDLE_AFTER", "0")
+	got, err := ConfigFromEnv()
+	if err != nil || got.IdleAfter != 0 {
+		t.Fatalf("IDLE_AFTER=0: %v, %v; want 0 (off)", got.IdleAfter, err)
+	}
+	t.Setenv("IDLE_AFTER", "0s") // only the bare 0 is the switch; a zero duration stays a mistake
+	if _, err := ConfigFromEnv(); err == nil {
+		t.Fatal("IDLE_AFTER=0s accepted")
+	}
+}

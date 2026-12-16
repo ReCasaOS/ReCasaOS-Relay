@@ -201,7 +201,7 @@ Put them in a `.env` file next to `compose.yaml` (Compose substitutes them). An 
 | `MAX_DEVICES_PER_FLEET` | `50` | yes | phones and PCs per fleet (a device code is refused, 409, beyond) |
 | `LOGIN_RATE_PER_HOUR` | `20` | yes | device-login form submissions per hour per client IP (IPv6: per /64, plus 10 times this per /48) |
 | `JOIN_KEY_TTL` | `24h` | yes | validity of a join key |
-| `IDLE_AFTER` | `720h` (30 days) | yes | a fleet with no online node for this long is deleted |
+| `IDLE_AFTER` | `720h` (30 days) | yes | a fleet with no online node and no live share tunnel for this long is deleted; `0`: never |
 | `GC_INTERVAL` | `10m` | yes | janitor period |
 | `TRUSTED_PROXY_HEADER` | `X-Client-IP` in compose (empty in the binary) | yes | header set by `front`. An empty value in `.env` makes the service use the TCP peer address, which is wrong behind `front`: keep the default |
 | `ADMIN_TOKEN` | none (page disabled) | yes | 24 characters or more. Turns on the operator page (section 11) |

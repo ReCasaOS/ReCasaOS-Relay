@@ -96,6 +96,9 @@ type Config struct {
 	Version string
 	// ConnsPerIP and ConnsPerIPPerBox are the caps `share` enforces, shown on the protection page only.
 	ConnsPerIP, ConnsPerIPPerBox int
+	// IdleAfter is the janitor's idle rule (IDLE_AFTER), 0 when off: a fleet that will meet it within
+	// a week is flagged, so the operator sees who would go before it goes.
+	IdleAfter time.Duration
 }
 
 // Deps are the same collaborators the enrolment handlers use.
@@ -241,6 +244,7 @@ type fleetView struct {
 	RefClass            string  // "", "warn" (>= 80 %) or "over" (>= 100 %)
 	Chart               template.HTML
 	Series              []chartSeries // the chart's legend
+	RemoveAt            time.Time     // when the idle rule removes it unless a node comes online; zero: not within a week, a node online, or nodes unreadable
 }
 
 type nodeView struct {
@@ -381,7 +385,13 @@ func (h *handler) index(w http.ResponseWriter, r *http.Request) {
 				views[i].Err = true
 				return
 			}
+			// Boxes and devices alike keep a fleet, as for the janitor, online or seen since its row's activity.
+			anyOnline, last := false, f.LastOnline
 			for _, n := range ns {
+				anyOnline = anyOnline || n.Online
+				if n.LastSeen.After(last) {
+					last = n.LastSeen
+				}
 				nv := nodeView{Node: n, Rate: live.Nodes[n.ID], UpMonth: nodeMonth[[2]string{f.ID, n.ID}], SharedMonth: nodeShared[[2]string{f.ID, n.ID}]}
 				views[i].Up += nv.Up
 				if devices[n.ID] == f.ID {
@@ -392,6 +402,10 @@ func (h *handler) index(w http.ResponseWriter, r *http.Request) {
 				if n.Online {
 					views[i].Online++
 				}
+			}
+			// Only from a successful read, like the janitor, which never removes a fleet it could not read.
+			if at := last.Add(h.cfg.IdleAfter); h.cfg.IdleAfter > 0 && !anyOnline && at.Before(now.Add(7*24*time.Hour)) {
+				views[i].RemoveAt = at
 			}
 		}()
 	}

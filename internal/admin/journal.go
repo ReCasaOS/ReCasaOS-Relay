@@ -165,7 +165,7 @@ func viewLine(e journal.Entry) journalLine {
 	switch {
 	case noBox: // a guessed name, not a refusal of a known visitor
 		l.Class = "warn"
-	case e.Act == "cut" || e.Status >= 500 || e.Event == "ban_auto":
+	case e.Act == "cut" || e.Status >= 500 || e.Event == "ban_auto" || e.Event == "fleet_removing":
 		l.Class = "bad"
 	case e.Status >= 400 || e.Src == "log":
 		l.Class = "warn"
