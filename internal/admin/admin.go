@@ -96,6 +96,9 @@ type Config struct {
 	Version string
 	// ConnsPerIP and ConnsPerIPPerBox are the caps `share` enforces, shown on the protection page only.
 	ConnsPerIP, ConnsPerIPPerBox int
+	// IdleAfter is the janitor's idle rule (IDLE_AFTER), 0 when off: a fleet that will meet it within
+	// a week is flagged, so the operator sees who would go before it goes.
+	IdleAfter time.Duration
 }
 
 // Deps are the same collaborators the enrolment handlers use.
@@ -241,6 +244,7 @@ type fleetView struct {
 	RefClass            string  // "", "warn" (>= 80 %) or "over" (>= 100 %)
 	Chart               template.HTML
 	Series              []chartSeries // the chart's legend
+	RemoveAt            time.Time     // when the idle rule removes it unless a node comes online; zero: not within a week
 }
 
 type nodeView struct {
@@ -358,6 +362,9 @@ func (h *handler) index(w http.ResponseWriter, r *http.Request) {
 	var wg sync.WaitGroup
 	for i, f := range all {
 		views[i] = fleetView{ID: f.ID, Created: f.CreatedAt, LastOnline: f.LastOnline, Month: fleetMonth[f.ID], Shared: fleetShared[f.ID]}
+		if at := f.LastOnline.Add(h.cfg.IdleAfter); h.cfg.IdleAfter > 0 && at.Before(now.Add(7*24*time.Hour)) {
+			views[i].RemoveAt = at
+		}
 		if ref := h.cfg.MonthlyReference; ref > 0 {
 			pct := float64(views[i].Month) / float64(ref) * 100
 			views[i].RefPct = int(min(pct, 100))

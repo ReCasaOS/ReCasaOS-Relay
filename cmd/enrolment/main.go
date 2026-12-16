@@ -165,7 +165,7 @@ func run() error {
 	hs := headscale.New(getenv("HEADSCALE_URL", "http://headscale:8080"), apiKey, nil)
 	pol := policy.NewWriter(st, hs)
 	// One remover (and so one set of per-fleet locks) for the HTTP handlers and the janitor.
-	remover := &fleets.Remover{Store: st, Headscale: hs, Policy: pol, Locks: &fleets.Locks{}}
+	remover := &fleets.Remover{Store: st, Headscale: hs, Policy: pol, Locks: &fleets.Locks{}, Journal: jw}
 	reference, err := parseBytes(os.Getenv("MONTHLY_TRAFFIC_REFERENCE"))
 	if err != nil {
 		return fmt.Errorf("MONTHLY_TRAFFIC_REFERENCE: %w", err)
@@ -221,7 +221,7 @@ func run() error {
 		deps.Feeds, deps.Geo, deps.Protect = prot.feeds, prot.geo, prot.compiler
 		adminH, err = admin.New(admin.Config{Token: tok, NodesPerFleet: cfg.NodesPerFleet, MaxFleets: cfg.MaxFleets,
 			ClientHeader: cfg.TrustedProxyHeader, MonthlyReference: reference, Version: version,
-			ConnsPerIP: connsPerIP, ConnsPerIPPerBox: connsPerBox}, deps)
+			ConnsPerIP: connsPerIP, ConnsPerIPPerBox: connsPerBox, IdleAfter: cfg.IdleAfter}, deps)
 		if err != nil {
 			return err
 		}

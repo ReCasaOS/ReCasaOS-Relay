@@ -11,6 +11,7 @@ import (
 
 	"github.com/ReCasaOS/recasaos-relay/internal/fakes"
 	"github.com/ReCasaOS/recasaos-relay/internal/fleets"
+	"github.com/ReCasaOS/recasaos-relay/internal/journal/journaltest"
 	"github.com/ReCasaOS/recasaos-relay/internal/store"
 )
 
@@ -536,5 +537,91 @@ func TestGCDeletesBoxKeysOfVanishedNodes(t *testing.T) {
 	}
 	if err := r.st.ClaimName(bg, keep, "goneabox", t0); !errors.Is(err, store.ErrQuarantined) {
 		t.Fatalf("the vanished node's name: %v, want quarantined", err)
+	}
+}
+
+// IDLE_AFTER=0 turns the idle rule off: nothing offline goes, however old. The empty-fleet rule
+// still runs (it has its own switch, JOIN_KEY_TTL).
+func TestGCIdleRuleOffAtZero(t *testing.T) {
+	r := newRig(t)
+	r.d.IdleAfter = 0
+	old := r.fleet(t, "a-old", 400*24*time.Hour)
+	r.hs.AddNode(old, "box", false)
+	recent := r.fleet(t, "b-recent", time.Minute)
+	r.hs.AddNode(recent, "box", false)
+	r.fleet(t, "c-empty", 90*24*time.Hour)
+
+	Tick(bg, r.d)
+
+	if !r.exists("a-old") || !r.exists("b-recent") || r.hs.NodeCount(old) != 1 {
+		t.Fatal("the idle rule removed a fleet while off")
+	}
+	if r.exists("c-empty") {
+		t.Fatal("the empty-fleet rule stopped with the idle rule")
+	}
+}
+
+// A device (phone, PC joined by code) is a node of its fleet: one online keeps a fleet whose boxes
+// are all gone, and refreshes its row.
+func TestGCKeepsAFleetWithOneRecentDevice(t *testing.T) {
+	r := newRig(t)
+	u := r.fleet(t, "a-phone", 60*24*time.Hour)
+	r.hs.AddNode(u, "box", false)
+	r.hs.AddNode(u, "phone", true)
+
+	Tick(bg, r.d)
+
+	if !r.exists("a-phone") || r.hs.NodeCount(u) != 2 {
+		t.Fatal("a fleet with an online device was removed")
+	}
+	if got := r.lastOnline(t, "a-phone"); !got.Equal(t0) {
+		t.Fatalf("last online %v, want %v", got, t0)
+	}
+	// Later, the phone is off too: the fleet counts down from that pass, not from its old row.
+	r.hs.SetOnline(u, "phone", false)
+	r.now = t0.Add(idleAfter - time.Minute)
+	Tick(bg, r.d)
+	if !r.exists("a-phone") {
+		t.Fatal("removed before IDLE_AFTER since its device was last seen")
+	}
+	r.now = t0.Add(idleAfter + time.Minute)
+	Tick(bg, r.d)
+	if r.exists("a-phone") {
+		t.Fatal("kept after IDLE_AFTER since its device was last seen")
+	}
+}
+
+// Each janitor removal is journaled with what went: the fleet, its last activity, its nodes and
+// its public names. A kept fleet is not.
+func TestGCJournalsEachRemoval(t *testing.T) {
+	r := newRig(t)
+	jw, read := journaltest.New(t, "enrolment")
+	r.d.Remover.Journal = jw
+	over := r.fleet(t, "a-over", idleAfter+time.Minute)
+	node := r.hs.AddNode(over, "box", false)
+	if err := r.st.SetBoxKey(bg, "a-over", node, "key-a", t0); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.st.ClaimName(bg, node, "alice", t0); err != nil {
+		t.Fatal(err)
+	}
+	under := r.fleet(t, "b-under", idleAfter-time.Minute)
+	r.hs.AddNode(under, "box", false)
+
+	Tick(bg, r.d)
+
+	var got []string
+	for _, e := range read() {
+		if e.Event == "fleet_removed" {
+			got = append(got, e.Msg)
+		}
+	}
+	if len(got) != 1 {
+		t.Fatalf("journal: %q, want one removal", got)
+	}
+	for _, want := range []string{"fleet a-over (idle rule)", "last active " + t0.Add(-(idleAfter + time.Minute)).Format(time.RFC3339), "1 nodes", "[alice]"} {
+		if !strings.Contains(got[0], want) {
+			t.Errorf("journal line %q lacks %q", got[0], want)
+		}
 	}
 }

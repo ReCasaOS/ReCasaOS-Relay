@@ -654,3 +654,37 @@ func TestIndexShowsBuiltInReservedNames(t *testing.T) {
 		t.Error("the head of the card does not count both lists")
 	}
 }
+
+// With the idle rule on, a fleet with no node online that the janitor will remove within a week
+// is flagged (the dry run); one with a node online, or with the rule off, is not.
+func TestIndexFlagsFleetsDueForRemoval(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	if err := e.st.Touch(ctx, "bbbb", t0.Add(-(30*24*time.Hour - 3*24*time.Hour))); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.CreateFleet(ctx, store.Fleet{ID: "cccc", SecretHash: "x", HeadscaleUser: "f-cccc", CreatedAt: t0.Add(-90 * 24 * time.Hour), LastOnline: t0.Add(-40 * 24 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	e.hs.AddUser("f-cccc")
+	page := func(idle time.Duration) string {
+		h, err := New(Config{Token: token, IdleAfter: idle}, Deps{Store: e.st, Headscale: e.hs, Now: func() time.Time { return t0 },
+			Remover: &fleets.Remover{Store: e.st, Headscale: e.hs, Locks: &fleets.Locks{}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return env{h, e.hs, e.st}.do("GET", "/admin/", token, nil).Body.String()
+	}
+	body := page(30 * 24 * time.Hour)
+	if n := strings.Count(body, "if still idle"); n != 2 {
+		t.Errorf("%d fleets flagged, want bbbb and cccc", n)
+	}
+	for _, want := range []string{"removed in 3 d if still idle", "removed at the next janitor pass if still idle"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if body := page(0); strings.Contains(body, "if still idle") {
+		t.Error("flagged with the idle rule off")
+	}
+}

@@ -112,5 +112,17 @@ func (h *internalHandler) usage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.beats.record(ids, now)
+	// A live tunnel is activity for the janitor even when the box's Headscale node is offline: a
+	// fleet serving a shared app is never idle. The bytes are in, so a failure here is only logged.
+	touched := map[string]bool{}
+	for _, s := range us {
+		if touched[s.FleetID] {
+			continue
+		}
+		touched[s.FleetID] = true
+		if err := h.deps.Store.Touch(r.Context(), s.FleetID, now); err != nil && !errors.Is(err, store.ErrNotFound) {
+			log.Printf("internal: touch fleet %s: %v", s.FleetID, err)
+		}
+	}
 	w.WriteHeader(http.StatusNoContent)
 }

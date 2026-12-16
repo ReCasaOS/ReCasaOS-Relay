@@ -18,7 +18,7 @@ import (
 // interleave with a request for the same fleet.
 type Deps struct {
 	Remover   *fleets.Remover
-	IdleAfter time.Duration // a fleet with no online node for longer than this is deleted
+	IdleAfter time.Duration // a fleet with no online node for longer than this is deleted; 0: never
 	// JoinKeyTTL: a fleet with no node at all, older than twice this and holding no pending join
 	// key, is deleted whatever IdleAfter says (key requests keep its row fresh). Zero: no such rule.
 	JoinKeyTTL time.Duration
@@ -93,10 +93,12 @@ func Tick(ctx context.Context, d Deps) {
 		}
 	}
 
+	var idle []string
 	cutoff := now.Add(-d.IdleAfter)
-	idle, err := st.IdleFleets(ctx, cutoff)
-	if err != nil {
-		log.Printf("gc: idle fleets: %v", err)
+	if d.IdleAfter > 0 { // 0: the idle rule is off (with a cutoff of now, every offline fleet would go)
+		if idle, err = st.IdleFleets(ctx, cutoff); err != nil {
+			log.Printf("gc: idle fleets: %v", err)
+		}
 	}
 	for _, id := range idle {
 		// Never delete on a guess: a fleet whose nodes could not be read this pass may well be online.
