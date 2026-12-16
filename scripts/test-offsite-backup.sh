@@ -51,6 +51,7 @@ for bad in https://relay.example.org/ relay.example.org/admin/ relay.example.org
 	[ "$rc" = 2 ] || fail "probe accepted $bad"
 done
 printf '#!/usr/bin/env bash\nfor a; do case $a in https://*) echo "$a" >> %s;; esac; done\necho 000\n' "$t/urls" > "$t/bin/curl"
+chmod +x "$t/bin/curl"
 PROBE_RETRY_SECONDS=0 bash "$here/probe.sh" relay.example.org >/dev/null 2>&1 && fail "probe passed on a dead relay"
 [ "$(sort -u "$t/urls")" = "https://relay.example.org/" ] || fail "probe asked another path: $(sort -u "$t/urls")"
 printf '#!/usr/bin/env bash\necho 200\n' > "$t/bin/curl"
