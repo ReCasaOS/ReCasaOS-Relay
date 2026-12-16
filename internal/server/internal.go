@@ -106,14 +106,9 @@ func (h *internalHandler) usage(w http.ResponseWriter, r *http.Request) {
 		us = append(us, store.UsageSample{FleetID: s.FleetID, NodeID: s.NodeID, Rx: s.Rx, Tx: s.Tx})
 	}
 	now := h.deps.Now()
-	if err := h.deps.Store.ApplyShareUsage(r.Context(), now, us); err != nil {
-		log.Printf("internal: apply share usage: %v", err)
-		writeError(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	h.beats.record(ids, now)
 	// A live tunnel is activity for the janitor even when the box's Headscale node is offline: a
-	// fleet serving a shared app is never idle. The bytes are in, so a failure here is only logged.
+	// fleet serving a shared app is never idle. Before the bytes, so a failure answers 500 with
+	// nothing applied and `share` sends the same lines again.
 	touched := map[string]bool{}
 	for _, s := range us {
 		if touched[s.FleetID] {
@@ -122,7 +117,15 @@ func (h *internalHandler) usage(w http.ResponseWriter, r *http.Request) {
 		touched[s.FleetID] = true
 		if err := h.deps.Store.Touch(r.Context(), s.FleetID, now); err != nil && !errors.Is(err, store.ErrNotFound) {
 			log.Printf("internal: touch fleet %s: %v", s.FleetID, err)
+			writeError(w, http.StatusInternalServerError, "internal error")
+			return
 		}
 	}
+	if err := h.deps.Store.ApplyShareUsage(r.Context(), now, us); err != nil {
+		log.Printf("internal: apply share usage: %v", err)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	h.beats.record(ids, now)
 	w.WriteHeader(http.StatusNoContent)
 }

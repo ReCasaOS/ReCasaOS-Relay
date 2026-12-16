@@ -688,3 +688,37 @@ func TestIndexFlagsFleetsDueForRemoval(t *testing.T) {
 		t.Error("flagged with the idle rule off")
 	}
 }
+
+// The dry run spares what the janitor spares: a fleet whose only online node is a device, and a
+// fleet whose nodes could not be read.
+func TestIndexRemovalChipSparesDevicesAndUnreadFleets(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	old := t0.Add(-40 * 24 * time.Hour)
+	if err := e.st.CreateFleet(ctx, store.Fleet{ID: "dddd", SecretHash: "x", HeadscaleUser: "f-dddd", CreatedAt: old, LastOnline: old}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.Touch(ctx, "bbbb", old); err != nil {
+		t.Fatal(err)
+	}
+	e.hs.AddUser("f-dddd")
+	e.hs.AddNode("f-dddd", "b-off", false)
+	phone := e.hs.AddNode("f-dddd", "phone", true)
+	if err := e.st.AddDevice(ctx, "dddd", phone, old); err != nil {
+		t.Fatal(err)
+	}
+	h, err := New(Config{Token: token, IdleAfter: 30 * 24 * time.Hour}, Deps{Store: e.st, Headscale: e.hs, Now: func() time.Time { return t0 },
+		Remover: &fleets.Remover{Store: e.st, Headscale: e.hs, Locks: &fleets.Locks{}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := func() string { return env{h, e.hs, e.st}.do("GET", "/admin/", token, nil).Body.String() }
+	// bbbb: never online, one offline box, so flagged; dddd: its phone is online.
+	if n := strings.Count(page(), "if still idle"); n != 1 {
+		t.Fatalf("%d fleets flagged, want bbbb only", n)
+	}
+	e.hs.Fail("nodes", errors.New("headscale down"))
+	if body := page(); strings.Contains(body, "if still idle") {
+		t.Error("flagged a fleet whose nodes could not be read")
+	}
+}

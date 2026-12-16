@@ -244,7 +244,7 @@ type fleetView struct {
 	RefClass            string  // "", "warn" (>= 80 %) or "over" (>= 100 %)
 	Chart               template.HTML
 	Series              []chartSeries // the chart's legend
-	RemoveAt            time.Time     // when the idle rule removes it unless a node comes online; zero: not within a week
+	RemoveAt            time.Time     // when the idle rule removes it unless a node comes online; zero: not within a week, a node online, or nodes unreadable
 }
 
 type nodeView struct {
@@ -362,9 +362,6 @@ func (h *handler) index(w http.ResponseWriter, r *http.Request) {
 	var wg sync.WaitGroup
 	for i, f := range all {
 		views[i] = fleetView{ID: f.ID, Created: f.CreatedAt, LastOnline: f.LastOnline, Month: fleetMonth[f.ID], Shared: fleetShared[f.ID]}
-		if at := f.LastOnline.Add(h.cfg.IdleAfter); h.cfg.IdleAfter > 0 && at.Before(now.Add(7*24*time.Hour)) {
-			views[i].RemoveAt = at
-		}
 		if ref := h.cfg.MonthlyReference; ref > 0 {
 			pct := float64(views[i].Month) / float64(ref) * 100
 			views[i].RefPct = int(min(pct, 100))
@@ -388,7 +385,9 @@ func (h *handler) index(w http.ResponseWriter, r *http.Request) {
 				views[i].Err = true
 				return
 			}
+			anyOnline := false // boxes and devices alike keep a fleet, as for the janitor
 			for _, n := range ns {
+				anyOnline = anyOnline || n.Online
 				nv := nodeView{Node: n, Rate: live.Nodes[n.ID], UpMonth: nodeMonth[[2]string{f.ID, n.ID}], SharedMonth: nodeShared[[2]string{f.ID, n.ID}]}
 				views[i].Up += nv.Up
 				if devices[n.ID] == f.ID {
@@ -399,6 +398,10 @@ func (h *handler) index(w http.ResponseWriter, r *http.Request) {
 				if n.Online {
 					views[i].Online++
 				}
+			}
+			// Only from a successful read, like the janitor, which never removes a fleet it could not read.
+			if at := f.LastOnline.Add(h.cfg.IdleAfter); h.cfg.IdleAfter > 0 && !anyOnline && at.Before(now.Add(7*24*time.Hour)) {
+				views[i].RemoveAt = at
 			}
 		}()
 	}

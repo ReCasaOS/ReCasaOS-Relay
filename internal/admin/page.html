@@ -123,7 +123,7 @@ a.chip { background:var(--accentbg); color:var(--accent); text-decoration:none; 
 {{if .Err}}<span class="chip bad">nodes unavailable</span>{{else}}<span class="chip {{if eq .Online (len .Nodes)}}ok{{else if .Online}}warn{{else}}bad{{end}}">{{.Online}} / {{len .Nodes}} online</span>{{if .Devices}}<span class="chip">{{len .Devices}} devices</span>{{end}}{{end}}
 {{if $.Live}}<span class="chip rt">↑ {{rate .Up}} now</span>{{end}}
 <span class="when">created {{ago .Created $.Now}} · last activity {{ago .LastOnline $.Now}}</span>
-{{if and (not .RemoveAt.IsZero) (not .Online)}}<span class="chip warn" title="the janitor removes a fleet with no node online for IDLE_AFTER">{{if expired .RemoveAt $.Now}}removed at the next janitor pass{{else}}removed {{until .RemoveAt $.Now}}{{end}} if still idle</span>{{end}}
+{{if not .RemoveAt.IsZero}}<span class="chip warn" title="the janitor removes a fleet with no node online for IDLE_AFTER">{{if expired .RemoveAt $.Now}}removed at the next janitor pass{{else}}removed {{until .RemoveAt $.Now}}{{end}} if still idle</span>{{end}}
 <span class="ref">{{if $.Reference}}<span class="bar {{.RefClass}}"><i style="width:{{.RefPct}}%"></i></span><span class="xs"><b>{{bytes .Month}} / {{bytes $.Reference}}</b> <span class="mut">· {{bytes .Shared}} shared</span></span>{{else}}<span class="xs"><b>{{bytes .Month}}</b> <span class="mut">this month · {{bytes .Shared}} shared</span></span>{{end}}</span>
 <form method="post" action="/admin/fleets/{{.ID}}/delete" onsubmit="return confirm('Delete fleet {{.ID}} and every node in it?')" style="flex-shrink:0">
 <input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Delete fleet</button>

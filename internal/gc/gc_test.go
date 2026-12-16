@@ -612,14 +612,14 @@ func TestGCJournalsEachRemoval(t *testing.T) {
 
 	var got []string
 	for _, e := range read() {
-		if e.Event == "fleet_removed" {
+		if e.Event == "fleet_removing" {
 			got = append(got, e.Msg)
 		}
 	}
 	if len(got) != 1 {
 		t.Fatalf("journal: %q, want one removal", got)
 	}
-	for _, want := range []string{"fleet a-over (idle rule)", "last active " + t0.Add(-(idleAfter + time.Minute)).Format(time.RFC3339), "1 nodes", "[alice]"} {
+	for _, want := range []string{"removing fleet a-over (idle rule)", "last active " + t0.Add(-(idleAfter + time.Minute)).Format(time.RFC3339), "1 nodes", "[alice]"} {
 		if !strings.Contains(got[0], want) {
 			t.Errorf("journal line %q lacks %q", got[0], want)
 		}
