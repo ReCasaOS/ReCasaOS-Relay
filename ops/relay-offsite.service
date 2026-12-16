@@ -1,0 +1,10 @@
+# Copy of the nightly relay backup, encrypted, off the server (scripts/offsite-backup.sh).
+# Install: docs/operations.md, "Off-site copy".
+[Unit]
+Description=Encrypted off-site copy of the relay backup
+After=network-online.target relay-backup.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/relay-offsite /etc/recasaos-relay/offsite.env
