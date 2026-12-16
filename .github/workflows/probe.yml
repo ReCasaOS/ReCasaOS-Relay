@@ -1,0 +1,29 @@
+name: probe
+# Outside probe of a running relay: asks https://<host>/ only (scripts/probe.sh) every 15 minutes.
+# Off until the repository variable RELAY_PROBE_HOST is set (Settings > Secrets and variables >
+# Actions > Variables), e.g. relay.example.org. Alert channel: the secret RELAY_PROBE_WEBHOOK, an
+# incoming webhook URL (Discord or Slack); without it, a failed run is the only alert (GitHub mails
+# the failure to whoever last edited this file's schedule).
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    if: vars.RELAY_PROBE_HOST != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/probe.sh
+          sparse-checkout-cone-mode: false
+      - run: bash scripts/probe.sh "$HOST" "$WEBHOOK"
+        env:
+          HOST: ${{ vars.RELAY_PROBE_HOST }}
+          WEBHOOK: ${{ secrets.RELAY_PROBE_WEBHOOK }}

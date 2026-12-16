@@ -6,7 +6,7 @@ Licence: Apache 2.0.
 
 ## Run
 
-Full guide for an operator (requirements, TLS, settings, upgrades, backups, pointing boxes at it): **[docs/self-hosting.md](docs/self-hosting.md)**. The server must be reachable by the member boxes from the Internet; a relay behind CGNAT cannot be self-hosted.
+Full guide for an operator (requirements, TLS, settings, upgrades, backups, pointing boxes at it): **[docs/self-hosting.md](docs/self-hosting.md)**; off-site copy, restore runbook, outside probe and deploys: **[docs/operations.md](docs/operations.md)**. The server must be reachable by the member boxes from the Internet; a relay behind CGNAT cannot be self-hosted.
 
 ```
 docker compose up -d headscale

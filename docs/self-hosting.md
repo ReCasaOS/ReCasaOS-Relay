@@ -335,6 +335,8 @@ Run `create` and `up -d` with your `-f` options (e.g. `-f compose.yaml -f compos
 
 Restore both volumes from the same backup: they describe the same fleets. This cycle was run for real (Docker Desktop, Git Bash): a fleet created through the API, backup, `docker compose down -v`, restore, `up -d`; the fleet's status then answered 200 with its secret and its Headscale user was listed. The backups hold the control plane's private keys: keep them as private as `.env`, and keep them out of the repository checkout (`.gitignore` also lists `*.tgz` as a safety net). **`docker compose down -v` destroys both state volumes** (Headscale database and keys, enrolment SQLite): never run it on a relay without a backup.
 
+For a relay in service, [operations.md](operations.md) adds an encrypted off-site copy of a nightly backup, a restore runbook onto a new server with the checks that prove fleets and nodes are back, an outside probe and the choice of how to deploy.
+
 ## 8. Pointing boxes at it
 
 In ReCasaOS, enter your public URL (`https://relay.example.org`, no path) in the relay URL setting in the Fleet settings (the "Serveur de relais" field of the Fleet dialog). That setting is delivered with the ReCasaOS release that ships the relay support; it is not available before. Changing relay later means the master re-issues its enrolment codes and every member enrols again: there is no migration between relays.
