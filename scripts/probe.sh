@@ -25,6 +25,6 @@ msg="Relay probe: $url answered ${code:-nothing} three times in a row ($(date -u
 echo "probe: $msg" >&2
 if [ -n "$webhook" ]; then
 	body=$(printf '{"content":"%s","text":"%s"}' "$msg" "$msg")
-	curl -sS -o /dev/null --max-time 15 -H 'Content-Type: application/json' -d "$body" "$webhook" || echo "probe: webhook failed" >&2
+	curl -fsS -o /dev/null --max-time 15 -H 'Content-Type: application/json' -d "$body" "$webhook" || echo "probe: webhook failed" >&2
 fi
 exit 1

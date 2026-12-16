@@ -52,6 +52,8 @@ size=$(stat -c %s "$tmp")
 if [ "$dest" = rclone ]; then
 	rclone copyto "$tmp" "${DEST_RCLONE%/}/$name"
 	got=$(rclone size --json "${DEST_RCLONE%/}/$name" | sed -n 's/.*"bytes":\([0-9]*\).*/\1/p')
+	[ "$got" = "$size" ] || die "copy of $name: ${got:-no} bytes at the destination, $size sent"
+	# Old copies go only once the new one is known good.
 	if [ "$KEEP_DAYS" -gt 0 ]; then
 		rclone delete --min-age "${KEEP_DAYS}d" --include 'relay-*.tgz.*' "${DEST_RCLONE%/}"
 	fi
@@ -61,5 +63,5 @@ else
 	scp -q -o BatchMode=yes "$tmp" "$host:$dir/$name"
 	got=$(ssh -o BatchMode=yes "$host" "wc -c < '$dir/$name'" | tr -d ' ')
 fi
-[ "$got" = "$size" ] || die "copy of $name: $got bytes at the destination, $size sent"
+[ "$got" = "$size" ] || die "copy of $name: ${got:-no} bytes at the destination, $size sent"
 echo "offsite-backup: $name ($size bytes) copied to $dest"

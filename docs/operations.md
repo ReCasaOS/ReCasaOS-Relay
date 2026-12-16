@@ -8,7 +8,7 @@ Nothing here has been played on a real relay yet: the first restore is meant to 
 
 `scripts/offsite-backup.sh` takes the newest `relay-*.tgz` of the nightly backup, encrypts it to a **public** key (age or gpg) and copies it to an rclone remote or an scp target. The private key never goes on the server: a stolen server or a stolen copy reads nothing. It refuses an archive older than 26 hours (the nightly backup did not run) and checks the size of what arrived. Exit code non-zero on any failure.
 
-It expects a nightly backup job of the operator's own (not in this repository) to write `relay-<stamp>.tgz` files into one folder (`/root/relay-backup` by default), each holding what self-hosting.md section 7 lists: both SQLite databases (copied consistently, e.g. through SQLite's online backup), the Headscale keys, and the config files that are not in git (`.env`, Compose overrides, `Caddyfile.tls*`, `derp.local.yaml`). The paths inside that archive are the job's choice: the restore below names the files, and the first drill confirms where they sit.
+It expects a nightly backup job of the operator's own (not in this repository) to write `relay-<stamp>.tgz` files into one folder (`/root/relay-backup` by default), each holding what self-hosting.md section 7 lists: both SQLite databases (copied consistently, e.g. through SQLite's online backup), the Headscale keys, and the config files that are not in git (`.env`, Compose overrides, `Caddyfile.tls*`, `derp.local.yaml`). The job must capture both databases at the same point (self-hosting.md section 7 stops the services for this): a fleet created between two separate captures would exist in one database and not the other. It must also write under a temporary name and rename to `relay-*.tgz` only once the archive is complete, so this script never picks up a half-written one. The paths inside that archive are the job's choice: the restore below names the files, and the first drill confirms where they sit.
 
 Whoever holds the destination credential can delete the copies. Prefer a credential that can write but not delete (an append-only key, or a bucket with object lock) and let the provider's lifecycle rule expire old copies, with `KEEP_DAYS=0` here.
 
@@ -53,8 +53,8 @@ The order matters: the new server is ready before DNS moves, so boxes find a wor
 1. **Host.** Same OS family, Docker with the Compose plugin. Open the same ports as the old one: 22/tcp, 80/tcp, 443/tcp, 53/tcp and 53/udp (with sharing), 3478/udp.
 2. **Code.** `git clone` the repository and `git checkout` the tag the old relay ran (the footer of `/admin`, or the image tags in your Compose override).
 3. **Archive.** Fetch the newest copy to your computer, decrypt it there (section 1), copy `relay.tgz` to the new server, `mkdir -m 700 restore && tar xzf relay.tgz -C restore`. Run `tar tzf` first if you do not know the archive's layout: the file names below are the ones self-hosting.md section 7 lists, `<path>` is where your archive keeps them (to be written here after the first drill).
-4. **Config.** Put `.env`, your Compose overrides, `Caddyfile.tls*` and `derp.local.yaml` from the archive into the checkout. If the new server has another IP address, change `SHARE_PUBLIC_IP` (and `SHARE_PUBLIC_IP6`) in `.env` and the `<ip>:53:53` port bindings of your sharing override.
-5. **Idle rule.** The janitor removes fleets idle for `IDLE_AFTER` (30 days by default), counted from the last activity the archive holds. With an archive less than about three weeks old there is nothing to do. With an older one, set `IDLE_AFTER=0` in `.env` before the first start (only on a relay version that knows this switch: an older one refuses to start with it) and remove it once the checks below pass.
+4. **Config.** Put `.env`, your Compose overrides, `Caddyfile.tls*`, `derp.local.yaml` and, if you edited it, `headscale/config.yaml` from the archive into the checkout (a fresh checkout's `server_url` is the example one: check it before moving DNS). If the new server has another IP address, change `SHARE_PUBLIC_IP` (and `SHARE_PUBLIC_IP6`) in `.env` and the `<ip>:53:53` port bindings of your sharing override.
+5. **Idle rule.** The janitor removes fleets idle for `IDLE_AFTER` (30 days by default), counted from the last activity stored in the archive, and some fleets may already be close to it. Before the first start, set a long `IDLE_AFTER` in `.env` (`8760h`: every version accepts it; `0`, off, only on a version that knows that switch) and remove it once the checks below pass.
 6. **State.** Create the containers without starting them, copy the state in, then start (use your `-f` options throughout):
 
    ```
@@ -62,7 +62,7 @@ The order matters: the new server is ready before DNS moves, so boxes find a wor
    docker run --rm --volumes-from "$(docker compose ps -aq headscale)" -v "$PWD/restore:/restore:ro" alpine \
      sh -c 'cp /restore/<path>/db.sqlite /restore/<path>/noise_private.key /var/lib/headscale/'
    docker run --rm --volumes-from "$(docker compose ps -aq enrolment)" -v "$PWD/restore:/restore:ro" alpine \
-     sh -c 'cp /restore/<path>/relay.db /data/ && chown -R 65532:65532 /data'
+     sh -c 'cp /restore/<path>/relay.db /data/ && { [ ! -f /restore/<path>/autoban.json ] || cp /restore/<path>/autoban.json /data/; } && chown -R 65532:65532 /data'
    docker compose up -d
    docker ps -a                         # every container Up, none left in "Created"
    ```
@@ -106,6 +106,6 @@ docker compose <-f options> up -d
 docker ps -a                       # every container Up, none left in "Created"
 ```
 
-then the probe (or `curl` on `/`). A rollback is the same with the previous tag. A recreate cuts the relay 10 to 35 s. Why: the images watchtower follows (`share`, `enrolment`) are this repository's own, so all it ever does is ship a tag within a minute, unseen; `front` and every Compose change need a hand deploy anyway; and a hand deploy in the minute after a tag collides with watchtower's own swap (seen once: containers left in "Created", about 110 s down instead of about 35 s).
+Compose does not notice a changed bind-mounted file: when a release changes `Caddyfile` (or its notes ask you to change your `Caddyfile.tls*`), apply that and `docker compose <-f options> restart front`, and follow that release's steps in self-hosting.md section 6. Then the probe (or `curl` on `/`), and `/admin/journal` showing `front` lines. A rollback is the same with the previous tag. A recreate cuts the relay 10 to 35 s. Why: the images watchtower follows (`share`, `enrolment`) are this repository's own, so all it ever does is ship a tag within a minute, unseen; `front` and every Compose change need a hand deploy anyway; and a hand deploy in the minute after a tag collides with watchtower's own swap (seen once: containers left in "Created", about 110 s down instead of about 35 s).
 
 **Keep watchtower.** Then never run `compose pull` or `up -d` in the minute after a tag: wait until watchtower has swapped `share` and `enrolment` (`docker inspect` their `org.opencontainers.image.version` label), then `git checkout` the tag and `up -d` only for what the Compose files changed, or `docker stop` watchtower before and start it after. Finish with `docker ps -a`.
