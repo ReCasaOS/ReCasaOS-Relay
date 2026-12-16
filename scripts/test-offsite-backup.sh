@@ -56,4 +56,17 @@ PROBE_RETRY_SECONDS=0 bash "$here/probe.sh" relay.example.org >/dev/null 2>&1 &&
 [ "$(sort -u "$t/urls")" = "https://relay.example.org/" ] || fail "probe asked another path: $(sort -u "$t/urls")"
 printf '#!/usr/bin/env bash\necho 200\n' > "$t/bin/curl"
 bash "$here/probe.sh" relay.example.org >/dev/null || fail "probe failed on a live relay"
+# A real round trip when age and rclone are installed (CI installs them): encrypt, copy to a
+# local rclone remote, fetch, decrypt, compare.
+if command -v age-keygen >/dev/null && [ -x /usr/bin/rclone ] && [ -x /usr/bin/age ]; then
+	r=$(mktemp -d); trap 'rm -rf "$t" "$r"' EXIT
+	mkdir -p "$r/backups" "$r/dest"
+	age-keygen -o "$r/key" 2>/dev/null
+	head -c 100000 /dev/urandom > "$r/backups/relay-20261216T031700Z.tgz"
+	printf 'BACKUP_DIR=%s\nAGE_RECIPIENT=%s\nDEST_RCLONE=%s\n' "$r/backups" "$(age-keygen -y "$r/key")" ":local:$r/dest" > "$r/env"
+	PATH=/usr/bin:/bin bash "$here/offsite-backup.sh" "$r/env" >/dev/null
+	/usr/bin/age -d -i "$r/key" -o "$r/back.tgz" "$r/dest/relay-20261216T031700Z.tgz.age"
+	cmp "$r/backups/relay-20261216T031700Z.tgz" "$r/back.tgz" || fail "real round trip changed the archive"
+	echo "real age + rclone round trip: ok"
+fi
 echo "ok"
