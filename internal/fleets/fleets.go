@@ -134,7 +134,7 @@ func (r *Remover) remove(ctx context.Context, f store.Fleet, idleBefore *time.Ti
 	}
 	if idleBefore != nil {
 		for _, n := range nodes {
-			if n.Online {
+			if n.Online || n.LastSeen.After(*idleBefore) {
 				return false, nil
 			}
 		}

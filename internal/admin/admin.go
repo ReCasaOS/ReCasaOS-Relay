@@ -385,9 +385,13 @@ func (h *handler) index(w http.ResponseWriter, r *http.Request) {
 				views[i].Err = true
 				return
 			}
-			anyOnline := false // boxes and devices alike keep a fleet, as for the janitor
+			// Boxes and devices alike keep a fleet, as for the janitor, online or seen since its row's activity.
+			anyOnline, last := false, f.LastOnline
 			for _, n := range ns {
 				anyOnline = anyOnline || n.Online
+				if n.LastSeen.After(last) {
+					last = n.LastSeen
+				}
 				nv := nodeView{Node: n, Rate: live.Nodes[n.ID], UpMonth: nodeMonth[[2]string{f.ID, n.ID}], SharedMonth: nodeShared[[2]string{f.ID, n.ID}]}
 				views[i].Up += nv.Up
 				if devices[n.ID] == f.ID {
@@ -400,7 +404,7 @@ func (h *handler) index(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			// Only from a successful read, like the janitor, which never removes a fleet it could not read.
-			if at := f.LastOnline.Add(h.cfg.IdleAfter); h.cfg.IdleAfter > 0 && !anyOnline && at.Before(now.Add(7*24*time.Hour)) {
+			if at := last.Add(h.cfg.IdleAfter); h.cfg.IdleAfter > 0 && !anyOnline && at.Before(now.Add(7*24*time.Hour)) {
 				views[i].RemoveAt = at
 			}
 		}()

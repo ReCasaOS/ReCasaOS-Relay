@@ -591,6 +591,36 @@ func TestGCKeepsAFleetWithOneRecentDevice(t *testing.T) {
 	}
 }
 
+// A node that came and went between two passes (Headscale's last seen) counts as activity: the row
+// moves to that moment, and the re-check under the lock honours it too.
+func TestGCCountsANodeSeenBetweenPasses(t *testing.T) {
+	r := newRig(t)
+	u := r.fleet(t, "a-brief", 60*24*time.Hour)
+	r.hs.AddNode(u, "phone", false)
+	seen := t0.Add(-5 * time.Minute)
+	r.hs.SetNodeInfo(u, "phone", nil, seen, time.Time{})
+
+	Tick(bg, r.d)
+
+	if !r.exists("a-brief") {
+		t.Fatal("a fleet seen 5 minutes ago was removed")
+	}
+	if got := r.lastOnline(t, "a-brief"); !got.Equal(seen) {
+		t.Fatalf("last online %v, want the node's last seen %v", got, seen)
+	}
+	// Under the lock: a row still old (no pass since) but a node seen inside the window.
+	v := r.fleet(t, "b-brief", 60*24*time.Hour)
+	r.hs.AddNode(v, "phone", false)
+	r.hs.SetNodeInfo(v, "phone", nil, seen, time.Time{})
+	f, err := r.st.Fleet(bg, "b-brief")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if removed, err := r.d.Remover.RemoveIfIdle(bg, f, t0.Add(-idleAfter)); err != nil || removed {
+		t.Fatalf("RemoveIfIdle of a fleet whose node was seen 5 min ago: removed %v, %v", removed, err)
+	}
+}
+
 // Each janitor removal is journaled with what went: the fleet, its last activity, its nodes and
 // its public names. A kept fleet is not.
 func TestGCJournalsEachRemoval(t *testing.T) {

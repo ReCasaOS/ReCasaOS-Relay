@@ -82,13 +82,22 @@ func Tick(ctx context.Context, d Deps) {
 		checked[f.ID] = true
 		pruneBoxKeys(ctx, st, f, nodes)
 		empty[f.ID] = len(nodes) == 0
+		// A node online now, or seen by Headscale since the row's last activity (a phone that came
+		// and went between two passes), moves the fleet's last activity forward.
+		seen := f.LastOnline
 		for _, n := range nodes {
 			if n.Online {
 				online[f.ID] = true // even if Touch fails below: the row is stale, the fleet is not idle
-				if err := st.Touch(ctx, f.ID, now); err != nil && !errors.Is(err, store.ErrNotFound) {
-					log.Printf("gc: fleet %s: touch: %v", f.ID, err)
-				}
+				seen = now
 				break
+			}
+			if n.LastSeen.After(seen) && !n.LastSeen.After(now) {
+				seen = n.LastSeen
+			}
+		}
+		if seen.After(f.LastOnline) {
+			if err := st.Touch(ctx, f.ID, seen); err != nil && !errors.Is(err, store.ErrNotFound) {
+				log.Printf("gc: fleet %s: touch: %v", f.ID, err)
 			}
 		}
 	}
