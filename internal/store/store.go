@@ -15,6 +15,8 @@ import (
 var (
 	ErrNotFound = errors.New("store: not found")
 	ErrExists   = errors.New("store: already exists")
+	// ErrChanged: the row no longer holds the value the caller read (another write came first).
+	ErrChanged = errors.New("store: changed meanwhile")
 
 	ErrTooManyCodes = errors.New("store: too many unused device codes")
 	ErrBanned       = errors.New("store: name banned")
@@ -42,6 +44,9 @@ type Store interface {
 	DeleteFleet(ctx context.Context, id string) error
 	RecordKey(ctx context.Context, fleetID, keyID string, expires time.Time) error
 	Touch(ctx context.Context, fleetID string, at time.Time) error
+	// SetSecretHash replaces the fleet's secret hash only if it is still oldHash: ErrNotFound when
+	// the fleet is gone, ErrChanged when another rotation came first.
+	SetSecretHash(ctx context.Context, fleetID, oldHash, newHash string) error
 	// IdleFleets returns the IDs of fleets whose LastOnline is before the cut.
 	IdleFleets(ctx context.Context, before time.Time) ([]string, error)
 	// ListFleets returns every fleet ordered by id, without secret hashes (for building the access policy).
@@ -337,6 +342,20 @@ func (s *sqlStore) Touch(ctx context.Context, fleetID string, at time.Time) erro
 		return fmt.Errorf("store: touch: %w", err)
 	}
 	return requireRow(res, ErrNotFound)
+}
+
+func (s *sqlStore) SetSecretHash(ctx context.Context, fleetID, oldHash, newHash string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE fleets SET secret_hash = ? WHERE id = ? AND secret_hash = ?`, newHash, fleetID, oldHash)
+	if err != nil {
+		return fmt.Errorf("store: set secret: %w", err)
+	}
+	if err := requireRow(res, ErrChanged); !errors.Is(err, ErrChanged) {
+		return err
+	}
+	if _, err := s.Fleet(ctx, fleetID); err != nil {
+		return err // ErrNotFound: deleted meanwhile
+	}
+	return ErrChanged
 }
 
 func (s *sqlStore) IdleFleets(ctx context.Context, before time.Time) ([]string, error) {

@@ -149,6 +149,20 @@ func NewSecret() (secret, hash string, err error) {
 	return secret, hashOf(secret), nil
 }
 
+// HashSecret returns the stored form of a secret a caller chose, or false if it is not in the form
+// NewSecret makes (64 lowercase hex digits, 32 random bytes): a secret's strength is its length.
+func HashSecret(secret string) (string, bool) {
+	if len(secret) != 64 {
+		return "", false
+	}
+	for _, c := range secret {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return "", false
+		}
+	}
+	return hashOf(secret), true
+}
+
 // CheckSecret reports whether secret matches hash, in constant time.
 func CheckSecret(secret, hash string) bool {
 	if secret == "" || hash == "" {

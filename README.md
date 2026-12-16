@@ -130,6 +130,7 @@ Both calls take the fleet secret (`Authorization: Bearer ...`) and answer `204` 
 
 - `DELETE /v1/fleets/{id}/nodes/{hostname}` removes one node. The hostname is 1 to 63 of `[A-Za-z0-9-]` (else `400`). A hostname that is not a node of the fleet is a success (`204`).
 - `DELETE /v1/fleets/{id}` deletes the fleet: its nodes, its Headscale user and keys, then its row, then the policy is rewritten. The secret is only forgotten at the end, so after a `502` the same call can simply be repeated. Once the deletion has completed there is nothing left to authenticate against and a repeat answers `404`: **treat `404` as "already deleted"**.
+- `POST /v1/fleets/{id}/secret` `{"secret": "<64 lowercase hex>"}` replaces the fleet secret: `Authorization: Bearer <current secret>`, the body carries the new one, which the caller makes (32 random bytes, hex) and keeps before calling. `204`: the new secret is the fleet's, the old one opens nothing. `400` if the new secret is not 64 lowercase hex digits, `401`/`404`/`429` as for any fleet call, `409 secret changed meanwhile` when another rotation from the same secret came first. Nodes, keys, devices and share names are untouched. A caller whose answer was lost repeats the same call with the new secret as Bearer: `204` means the rotation took (the call is a no-op then), `401` with both secrets means another one replaced it.
 
 ## Remote access (phone login)
 
