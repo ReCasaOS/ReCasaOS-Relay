@@ -154,7 +154,20 @@ type Store interface {
 	FeedResult(ctx context.Context, id int64, at time.Time, count int, errText string) error
 	// FleetEligible: created_at <= createdBefore and at least one share name.
 	FleetEligible(ctx context.Context, fleetID string, createdBefore time.Time) (bool, error)
+	// PruneProtection also drops the admin actions older than AdminActionsKeep.
 	PruneProtection(ctx context.Context, now time.Time) error
+
+	// Admin access (admin.go).
+	// AddAdminToken returns ErrExists when an active token already has the name.
+	AddAdminToken(ctx context.Context, t AdminToken) (int64, error)
+	// AdminTokens lists the tokens not revoked, expired ones included, oldest first.
+	AdminTokens(ctx context.Context) ([]AdminToken, error)
+	// RevokeAdminToken returns ErrNotFound for an unknown or already revoked token.
+	RevokeAdminToken(ctx context.Context, id int64, at time.Time) error
+	TouchAdminToken(ctx context.Context, id int64, at time.Time) error
+	AddAdminAction(ctx context.Context, a AdminAction) error
+	// AdminActions returns the newest actions first, only those named action unless it is "".
+	AdminActions(ctx context.Context, action string, limit int) ([]AdminAction, error)
 	Close() error
 }
 
@@ -249,7 +262,7 @@ func Open(path string) (Store, error) {
 		return nil, fmt.Errorf("store: open: %w", err)
 	}
 	db.SetMaxOpenConns(1) // single writer; keeps SQLITE_BUSY out of the picture
-	if _, err := db.Exec(schema + protectSchema); err != nil {
+	if _, err := db.Exec(schema + protectSchema + adminSchema); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("store: migrate: %w", err)
 	}

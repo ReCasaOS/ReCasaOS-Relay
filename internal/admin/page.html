@@ -94,7 +94,8 @@ a.chip { background:var(--accentbg); color:var(--accent); text-decoration:none; 
 <div class="t"><h1>Relay admin</h1><span class="mut xs">{{if .Live}}<span class="chip ok"><span class="dot on"></span>live metering</span>{{else}}<span class="chip warn">metering unavailable</span>{{end}} · reloads every 15 s while this page is on show</span></div>
 <a class="chip" href="/admin/journal">Journal</a>
 <a class="chip" href="/admin/protection">Protection</a>
-</div>
+{{if .Admin}}<a class="chip" href="/admin/access">Access</a>
+{{end}}</div>
 <div class="stats">
 <div class="stat"><b>{{len .Fleets}} / {{.MaxFleets}}</b><span>fleets</span></div>
 <div class="stat"><b>{{.Online}} / {{.Nodes}}</b><span>nodes online</span></div>
@@ -111,8 +112,8 @@ a.chip { background:var(--accentbg); color:var(--accent); text-decoration:none; 
 <td class="mut rt r">{{bytes .N.UpMonth}} this month</td>
 <td class="mut rt r" data-shared-bytes="{{.N.SharedMonth}}">{{bytes .N.SharedMonth}} shared</td>
 <td class="mut">{{if not .N.Expiry.IsZero}}<span class="{{if expired .N.Expiry .R.Now}}err{{end}}">key {{if expired .N.Expiry .R.Now}}expired{{else}}expires {{until .N.Expiry .R.Now}}{{end}}</span>{{end}}</td>
-<td class="r"><form method="post" action="/admin/fleets/{{.F}}/nodes/{{.N.ID}}/remove" onsubmit="return confirm('Remove this node?')">
-<input type="hidden" name="csrf" value="{{.R.CSRF}}"><button>Remove</button></form></td>
+<td class="r">{{if .R.Admin}}<form method="post" action="/admin/fleets/{{.F}}/nodes/{{.N.ID}}/remove" onsubmit="return confirm('Remove this node?')">
+<input type="hidden" name="csrf" value="{{.R.CSRF}}"><button>Remove</button></form>{{end}}</td>
 </tr>{{end}}
 {{define "cols"}}<tr><th>{{.}}</th><th>Addresses</th><th>State</th><th>Live</th><th class="r">Relayed / month</th><th class="r">Shared</th><th>Key</th><th></th></tr>{{end}}
 {{range .Fleets}}
@@ -125,9 +126,9 @@ a.chip { background:var(--accentbg); color:var(--accent); text-decoration:none; 
 <span class="when">created {{ago .Created $.Now}} · last activity {{ago .LastOnline $.Now}}</span>
 {{if not .RemoveAt.IsZero}}<span class="chip warn" title="the janitor removes a fleet with no node online for IDLE_AFTER">{{if expired .RemoveAt $.Now}}removed at the next janitor pass{{else}}removed {{until .RemoveAt $.Now}}{{end}} if still idle</span>{{end}}
 <span class="ref">{{if $.Reference}}<span class="bar {{.RefClass}}"><i style="width:{{.RefPct}}%"></i></span><span class="xs"><b>{{bytes .Month}} / {{bytes $.Reference}}</b> <span class="mut">· {{bytes .Shared}} shared</span></span>{{else}}<span class="xs"><b>{{bytes .Month}}</b> <span class="mut">this month · {{bytes .Shared}} shared</span></span>{{end}}</span>
-<form method="post" action="/admin/fleets/{{.ID}}/delete" onsubmit="return confirm('Delete fleet {{.ID}} and every node in it?')" style="flex-shrink:0">
+{{if $.Admin}}<form method="post" action="/admin/fleets/{{.ID}}/delete" onsubmit="return confirm('Delete fleet {{.ID}} and every node in it?')" style="flex-shrink:0">
 <input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Delete fleet</button>
-</form>
+</form>{{end}}
 <span class="chev" aria-hidden="true"></span>
 </summary>
 <div class="body">
@@ -156,22 +157,22 @@ a.chip { background:var(--accentbg); color:var(--accent); text-decoration:none; 
 {{if .Names}}<table>
 <tr><th>Name</th><th>Fleet</th><th>Node</th><th>Since</th><th></th></tr>
 {{range .Names}}<tr><td class="n"><code>{{.Name}}</code></td><td class="mut"><code>{{.FleetID}}</code></td><td class="mut">{{.NodeID}}</td><td class="mut">{{ago .ClaimedAt $.Now}}</td>
-<td class="r"><form method="post" action="/admin/share/names/{{.Name}}/revoke">
-<input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Revoke</button></form></td></tr>
+<td class="r">{{if $.Admin}}<form method="post" action="/admin/share/names/{{.Name}}/revoke">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Revoke</button></form>{{end}}</td></tr>
 {{end}}</table>{{else}}<p class="mut">No shared name.</p>{{end}}
 </div>
 </section>
 <section class="card">
 <div class="hd"><span class="tile s g" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/></svg></span><h2>Forbidden names</h2><span class="chip">{{len .Banned}} yours &middot; {{len .Reserved}} built-in</span></div>
 <div class="bd pad names">
-{{if .Banned}}{{range .Banned}}<span class="chip"><code>{{.}}</code><form method="post" action="/admin/share/banned/{{.}}/delete">
-<input type="hidden" name="csrf" value="{{$.CSRF}}"><button aria-label="Remove {{.}}" title="Remove">&#x2715;</button></form></span>
+{{if .Banned}}{{range .Banned}}<span class="chip"><code>{{.}}</code>{{if $.Admin}}<form method="post" action="/admin/share/banned/{{.}}/delete">
+<input type="hidden" name="csrf" value="{{$.CSRF}}"><button aria-label="Remove {{.}}" title="Remove">&#x2715;</button></form>{{end}}</span>
 {{end}}{{else}}<span class="mut">No forbidden name of yours.</span>{{end}}
 </div>
-<div class="bd pad">
+{{if .Admin}}<div class="bd pad">
 <form method="post" action="/admin/share/banned" class="add">
 <input type="hidden" name="csrf" value="{{.CSRF}}"><input name="name" placeholder="name (a-z, 0-9, dashes)" aria-label="Name to forbid" required minlength="3" maxlength="32" pattern="[a-z0-9]([a-z0-9-]{1,30}[a-z0-9])?"> <button class="plain">Forbid</button></form>
-</div>
+</div>{{end}}
 <!-- the names the relay refuses on its own, whatever the list above: shown folded, no button, they live in the code -->
 <details class="builtin">
 <summary class="mut xs">Built-in: {{len .Reserved}} names no box can claim, in the relay itself</summary>

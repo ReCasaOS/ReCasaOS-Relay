@@ -105,7 +105,7 @@ func (h *handler) protection(w http.ResponseWriter, r *http.Request) {
 	edit, _ := strconv.ParseInt(r.URL.Query().Get("edit"), 10, 64)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	for k, v := range map[string]any{
-		"Now": now, "CSRF": h.csrf, "Version": h.cfg.Version, "Edit": edit,
+		"Now": now, "CSRF": whoOf(r).csrf, "Admin": whoOf(r).role == roleAdmin, "Version": h.cfg.Version, "Edit": edit,
 		"Feeds": views, "Presets": presets, "Fetcher": h.deps.Feeds != nil,
 		"Manual": manual, "Allow": allow, "Geo": h.deps.Geo != nil && h.deps.Geo.Version() != "",
 		"ConnsPerIP": h.cfg.ConnsPerIP, "ConnsPerIPPerBox": h.cfg.ConnsPerIPPerBox,
@@ -130,9 +130,30 @@ func (h *handler) storeError(w http.ResponseWriter, what string, err error) {
 	http.Error(w, "store error", http.StatusInternalServerError)
 }
 
-// event journals one operator action; the message never holds a feed's URL or key.
-func (h *handler) event(ev, ip, host, msg string) {
-	h.deps.Journal.Write(journal.Entry{Src: "relay", Event: ev, IP: ip, Host: host, Msg: msg})
+// act is the one place an operator action is recorded: in admin_actions, with the token's name and
+// the operator's address (kept AdminActionsKeep), and, for the protection actions, in the journal as
+// before (subject only: no operator, no address of theirs). Target and detail never hold a feed's
+// URL or key, nor a token.
+func (h *handler) act(r *http.Request, action, target, detail string) {
+	ctx, cancel := writeCtx(r)
+	defer cancel()
+	if err := h.deps.Store.AddAdminAction(ctx, store.AdminAction{At: h.deps.Now(), Token: whoOf(r).name, IP: h.client(r),
+		Action: action, Target: target, Detail: detail}); err != nil {
+		log.Printf("admin: record %s: %v", action, err) // the action is done: say so, do not undo it
+	}
+	e := journal.Entry{Src: "relay", Event: action, Msg: strings.TrimSpace(target + " " + detail)}
+	switch action {
+	case "allow_add", "allow_del", "ban_lift":
+		if _, ok := prefix(target); ok { // an id when the row was already gone
+			e.IP, e.Msg = target, detail
+		}
+	case "suspend", "resume":
+		e.Host, e.Msg = target, detail
+	case "feed_admin", "manual_add", "manual_del", "autoban_set":
+	default:
+		return // the actions of the main page and of /admin/access were never journaled
+	}
+	h.deps.Journal.Write(e)
 }
 
 // done ends every protection write: the snapshot is rebuilt at its next poll.
@@ -222,7 +243,7 @@ func (h *handler) addFeed(w http.ResponseWriter, r *http.Request) {
 		h.storeError(w, "add feed", err)
 		return
 	}
-	h.event("feed_admin", "", "", f.Name+" add")
+	h.act(r, "feed_admin", f.Name, "add")
 	h.done(w, r, "#feeds")
 }
 
@@ -246,10 +267,10 @@ func (h *handler) addPreset(w http.ResponseWriter, r *http.Request) {
 		case err != nil:
 			h.storeError(w, "add preset", err)
 		case p.NeedsKey:
-			h.event("feed_admin", "", "", p.Name+" add")
+			h.act(r, "feed_admin", p.Name, "add")
 			h.done(w, r, "?edit="+strconv.FormatInt(id, 10)+"#feeds")
 		default:
-			h.event("feed_admin", "", "", p.Name+" add")
+			h.act(r, "feed_admin", p.Name, "add")
 			h.done(w, r, "#feeds")
 		}
 		return
@@ -305,7 +326,7 @@ func (h *handler) updateFeed(ctx context.Context, w http.ResponseWriter, r *http
 		h.storeError(w, "update feed", err)
 		return
 	}
-	h.event("feed_admin", "", "", f.Name+" "+action)
+	h.act(r, "feed_admin", f.Name, action)
 	h.done(w, r, "#feeds")
 }
 
@@ -349,7 +370,7 @@ func (h *handler) feedAction(w http.ResponseWriter, r *http.Request) {
 		rctx, rcancel := context.WithTimeout(context.WithoutCancel(r.Context()), refreshTimeout)
 		defer rcancel()
 		_ = h.deps.Feeds.Refresh(rctx, f.ID)
-		h.event("feed_admin", "", "", f.Name+" refresh")
+		h.act(r, "feed_admin", f.Name, "refresh")
 		h.done(w, r, "#feeds")
 	case "delete":
 		if err := h.deps.Store.DeleteFeed(ctx, f.ID); err != nil {
@@ -361,7 +382,7 @@ func (h *handler) feedAction(w http.ResponseWriter, r *http.Request) {
 				log.Printf("admin: feed %d: remove copy: %v", f.ID, err)
 			}
 		}
-		h.event("feed_admin", "", "", f.Name+" delete")
+		h.act(r, "feed_admin", f.Name, "delete")
 		h.done(w, r, "#feeds")
 	}
 }
@@ -441,7 +462,7 @@ func (h *handler) addManual(w http.ResponseWriter, r *http.Request) {
 		h.storeError(w, "add manual ban", err)
 		return
 	}
-	h.event("manual_add", "", "", m.Kind+" "+m.Value)
+	h.act(r, "manual_add", m.Kind+" "+m.Value, "")
 	h.done(w, r, "#manual")
 }
 
@@ -463,7 +484,7 @@ func (h *handler) addAllow(w http.ResponseWriter, r *http.Request) {
 		h.storeError(w, "add allow", err)
 		return
 	}
-	h.event("allow_add", e.Prefix, "", "")
+	h.act(r, "allow_add", e.Prefix, "")
 	h.done(w, r, "#allow")
 }
 
@@ -497,39 +518,39 @@ func (h *handler) setAutoBan(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not save the thresholds", http.StatusInternalServerError)
 		return
 	}
-	h.event("autoban_set", "", "", "traps "+strconv.Itoa(v[0])+" · 404s "+strconv.Itoa(v[1])+" · names "+strconv.Itoa(v[2])+" · "+strconv.Itoa(v[3])+" min")
+	h.act(r, "autoban_set", "", "traps "+strconv.Itoa(v[0])+" · 404s "+strconv.Itoa(v[1])+" · names "+strconv.Itoa(v[2])+" · "+strconv.Itoa(v[3])+" min")
 	h.done(w, r, "#autoban")
 }
 
 func (h *handler) deleteManual(w http.ResponseWriter, r *http.Request) {
-	h.deleteRow(w, r, h.deps.Store.DeleteManual, "#manual", "manual_del", func(ctx context.Context, id int64) (ip, msg string) {
+	h.deleteRow(w, r, h.deps.Store.DeleteManual, "#manual", "manual_del", func(ctx context.Context, id int64) string {
 		if ms, err := h.deps.Store.ManualBans(ctx, h.deps.Now()); err == nil {
 			for _, m := range ms {
 				if m.ID == id {
-					return "", m.Kind + " " + m.Value
+					return m.Kind + " " + m.Value
 				}
 			}
 		}
-		return "", "id " + strconv.FormatInt(id, 10)
+		return "id " + strconv.FormatInt(id, 10)
 	})
 }
 
 func (h *handler) deleteAllow(w http.ResponseWriter, r *http.Request) {
-	h.deleteRow(w, r, h.deps.Store.DeleteAllow, "#allow", "allow_del", func(ctx context.Context, id int64) (ip, msg string) {
+	h.deleteRow(w, r, h.deps.Store.DeleteAllow, "#allow", "allow_del", func(ctx context.Context, id int64) string {
 		if as, err := h.deps.Store.AllowList(ctx); err == nil {
 			for _, a := range as {
 				if a.ID == id {
-					return a.Prefix, ""
+					return a.Prefix
 				}
 			}
 		}
-		return "", "id " + strconv.FormatInt(id, 10)
+		return "id " + strconv.FormatInt(id, 10)
 	})
 }
 
-// deleteRow deletes the row of the path's {id}; describe, read before the delete, gives the journal line.
+// deleteRow deletes the row of the path's {id}; describe, read before the delete, names it for act.
 func (h *handler) deleteRow(w http.ResponseWriter, r *http.Request, del func(context.Context, int64) error, section, event string,
-	describe func(context.Context, int64) (ip, msg string)) {
+	describe func(context.Context, int64) string) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		http.NotFound(w, r)
@@ -537,11 +558,11 @@ func (h *handler) deleteRow(w http.ResponseWriter, r *http.Request, del func(con
 	}
 	ctx, cancel := writeCtx(r)
 	defer cancel()
-	ip, msg := describe(ctx, id)
+	target := describe(ctx, id)
 	if err := del(ctx, id); err != nil {
 		h.storeError(w, "delete "+section[1:], err)
 		return
 	}
-	h.event(event, ip, "", msg)
+	h.act(r, event, target, "")
 	h.done(w, r, section)
 }

@@ -30,11 +30,12 @@ td.wrap { min-width:14rem; }
 <div class="t"><h1>Relay protection</h1><span class="mut xs">Who may reach the shared apps of this relay. Connections to the relay itself are never filtered.</span></div>
 <a class="chip" href="/admin/journal">Journal</a>
 <a class="chip" href="/admin/">Relay admin</a>
-</div>
+{{if .Admin}}<a class="chip" href="/admin/access">Access</a>
+{{end}}</div>
 {{define "ban"}}{{with .B}}<tr><td class="n"><code>{{.Key}}</code></td><td class="mut">{{.Kind}}</td><td class="mut wrap">{{.Reasons}}</td><td class="r">{{.Fleets}}</td>
 <td class="mut">{{ago .Since $.Now}}</td><td class="mut">{{if .Until.IsZero}}permanent{{else}}{{until .Until $.Now}}{{end}}</td><td class="r">{{.Strike}}</td>
-<td class="r"><form method="post" action="/admin/protection/community/lift"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="key" value="{{.Key}}"><button>Lift</button></form>
-<form method="post" action="/admin/protection/community/allow"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="key" value="{{.Key}}"><button class="plain">Allow</button></form></td></tr>{{end}}{{end}}
+<td class="r">{{if $.Admin}}<form method="post" action="/admin/protection/community/lift"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="key" value="{{.Key}}"><button>Lift</button></form>
+<form method="post" action="/admin/protection/community/allow"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="key" value="{{.Key}}"><button class="plain">Allow</button></form>{{end}}</td></tr>{{end}}{{end}}
 {{define "feedform"}}<input type="hidden" name="csrf" value="{{.CSRF}}">
 <div class="fields">
 <label>Name<input name="name" required maxlength="64" value="{{with .F}}{{.Name}}{{end}}"></label>
@@ -77,26 +78,26 @@ td.wrap { min-width:14rem; }
 <td class="r">{{.Count}}</td>
 <td class="mut"><code>{{if .Key}}{{.Key}}{{else}}–{{end}}</code></td>
 <td>{{if .Enabled}}<span class="chip ok"><span class="dot on"></span>on</span>{{else}}<span class="chip">off</span>{{end}}</td>
-<td class="r"><form method="post" action="/admin/protection/feeds/{{.ID}}/toggle"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="plain">{{if .Enabled}}Turn off{{else}}Turn on{{end}}</button></form>
+<td class="r">{{if $.Admin}}<form method="post" action="/admin/protection/feeds/{{.ID}}/toggle"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="plain">{{if .Enabled}}Turn off{{else}}Turn on{{end}}</button></form>
 {{if $.Fetcher}}<form method="post" action="/admin/protection/feeds/{{.ID}}/refresh"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="plain">Update now</button></form>{{end}}
-<form method="post" action="/admin/protection/feeds/{{.ID}}/delete" onsubmit="return confirm('Delete this list?')"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Delete</button></form></td>
+<form method="post" action="/admin/protection/feeds/{{.ID}}/delete" onsubmit="return confirm('Delete this list?')"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Delete</button></form>{{end}}</td>
 </tr>
-<tr><td colspan="7"><details class="edit"{{if eq $.Edit .ID}} open{{end}}><summary>Edit {{.Name}}</summary>
+{{if $.Admin}}<tr><td colspan="7"><details class="edit"{{if eq $.Edit .ID}} open{{end}}><summary>Edit {{.Name}}</summary>
 <form method="post" action="/admin/protection/feeds/{{.ID}}" style="display:block">{{template "feedform" dict "F" . "CSRF" $.CSRF}}</form>
-</details></td></tr>
+</details></td></tr>{{end}}
 {{end}}</table>{{else}}<p class="mut">No external list. Add one of the presets below, or your own.</p>{{end}}
 </div>
 <div class="bd">
 <h3 class="mut">Presets (added turned off)</h3>
 <div class="presets">{{range .Presets}}<div class="preset">
-<div class="top"><b>{{.Name}}</b>{{if .NeedsKey}}<span class="chip">needs a key</span>{{end}}{{if .Added}}<span class="chip ok">added</span>{{else}}<form method="post" action="/admin/protection/feeds/presets/{{.Key}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="plain">Add</button></form>{{end}}</div>
+<div class="top"><b>{{.Name}}</b>{{if .NeedsKey}}<span class="chip">needs a key</span>{{end}}{{if .Added}}<span class="chip ok">added</span>{{else if $.Admin}}<form method="post" action="/admin/protection/feeds/presets/{{.Key}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="plain">Add</button></form>{{end}}</div>
 <span class="mut xs">{{.Note}}</span>
 </div>{{end}}</div>
 </div>
-<div class="bd">
+{{if .Admin}}<div class="bd">
 <h3 class="mut">Your own list</h3>
 <form method="post" action="/admin/protection/feeds" style="display:block">{{template "feedform" dict "F" nil "CSRF" .CSRF}}</form>
-</div>
+</div>{{end}}
 </section>
 
 <section class="card" id="community">
@@ -104,20 +105,20 @@ td.wrap { min-width:14rem; }
 <div class="bd" id="active-bans-table">
 {{if .Timed}}<table>
 <tr><th>Key</th><th>Kind</th><th>Reasons</th><th class="r">Fleets</th><th>Since</th><th>Until</th><th class="r">Strike</th><th></th></tr>
-{{range .Timed}}{{template "ban" dict "B" . "Now" $.Now "CSRF" $.CSRF}}{{end}}</table>{{else}}<p class="mut">No timed ban.</p>{{end}}
+{{range .Timed}}{{template "ban" dict "B" . "Now" $.Now "CSRF" $.CSRF "Admin" $.Admin}}{{end}}</table>{{else}}<p class="mut">No timed ban.</p>{{end}}
 </div>
 <div class="bd" id="permanent">
 <h3 class="mut">Permanent bans</h3>
 {{if .Permanent}}<table>
 <tr><th>Key</th><th>Kind</th><th>Reasons</th><th class="r">Fleets</th><th>Since</th><th>Until</th><th class="r">Strike</th><th></th></tr>
-{{range .Permanent}}{{template "ban" dict "B" . "Now" $.Now "CSRF" $.CSRF}}{{end}}</table>{{else}}<p class="mut">No permanent ban.</p>{{end}}
+{{range .Permanent}}{{template "ban" dict "B" . "Now" $.Now "CSRF" $.CSRF "Admin" $.Admin}}{{end}}</table>{{else}}<p class="mut">No permanent ban.</p>{{end}}
 </div>
 <div class="bd">
 <h3 class="mut">Flagged networks</h3>
 {{if .Flags}}<table>
 <tr><th>ASN</th><th>Network</th><th class="r">Banned ranges</th><th></th></tr>
 {{range .Flags}}<tr><td class="n"><code>AS{{.ASN}}</code></td><td class="mut wrap">{{.Org}}</td><td class="r">{{.Ranges}}</td>
-<td class="r"><form method="post" action="/admin/protection/asn/{{.ASN}}/ban" onsubmit="return confirm('Ban the whole network permanently?')"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Ban network</button></form></td></tr>
+<td class="r">{{if $.Admin}}<form method="post" action="/admin/protection/asn/{{.ASN}}/ban" onsubmit="return confirm('Ban the whole network permanently?')"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Ban network</button></form>{{end}}</td></tr>
 {{end}}</table>{{else}}<p class="mut">{{if .Geo}}No network holds several banned ranges.{{else}}Network data not available: the DB-IP files are not loaded.{{end}}</p>{{end}}
 </div>
 </section>
@@ -130,10 +131,10 @@ td.wrap { min-width:14rem; }
 <tr><th>Kind</th><th>Value</th><th>Note</th><th>Since</th><th>Until</th><th></th></tr>
 {{range .Manual}}<tr><td class="mut">{{.Kind}}</td><td class="n"><code>{{if eq .Kind "asn"}}AS{{end}}{{.Value}}</code></td><td class="mut wrap">{{.Note}}</td>
 <td class="mut">{{ago .Since $.Now}}</td><td class="mut">{{if .Until.IsZero}}permanent{{else}}{{until .Until $.Now}}{{end}}</td>
-<td class="r"><form method="post" action="/admin/protection/manual/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Lift</button></form></td></tr>
+<td class="r">{{if $.Admin}}<form method="post" action="/admin/protection/manual/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Lift</button></form>{{end}}</td></tr>
 {{end}}</table>{{else}}<p class="mut">No manual ban.</p>{{end}}
 </div>
-<div class="bd">
+{{if .Admin}}<div class="bd">
 <form method="post" action="/admin/protection/manual" style="display:block"><input type="hidden" name="csrf" value="{{.CSRF}}">
 <div class="fields">
 <label>Kind<select name="kind"><option value="address">address</option><option value="range">range</option><option value="asn">ASN</option><option value="country">country</option></select></label>
@@ -142,6 +143,8 @@ td.wrap { min-width:14rem; }
 <label>Note<input name="note" maxlength="200"></label>
 <div class="act"><button class="plain">Ban</button></div>
 </div></form>
+</div>{{end}}
+<div class="bd">
 <p class="mut xs pad"><a href="https://db-ip.com">IP Geolocation by DB-IP</a></p>
 </div>
 </section>
@@ -150,14 +153,14 @@ td.wrap { min-width:14rem; }
 <div class="hd"><h2>Automatic bans</h2><span class="chip ok">on</span></div>
 <div class="bd">
 <p class="mut">The relay bans an address by itself, for 24 hours (7 days for a repeat), when it reaches one of these counts. Such a ban only cuts shared apps. A change applies at once and stays after a restart.</p>
-<form method="post" action="/admin/protection/autoban" style="display:block"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+{{if $.Admin}}<form method="post" action="/admin/protection/autoban" style="display:block"><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <div class="fields">
 <label>Trap paths<input name="traps" type="number" min="1" max="1000" value="{{.Traps}}" required><span class="mut xs">within one hour</span></label>
 <label>Pages not found<input name="notfound" type="number" min="1" max="1000" value="{{.NotFound}}" required><span class="mut xs">within the window</span></label>
 <label>Unknown share names<input name="names" type="number" min="1" max="1000" value="{{.Names}}" required><span class="mut xs">different ones, within the window</span></label>
 <label>Window<input name="minutes" type="number" min="1" max="1440" value="{{.Minutes}}" required><span class="mut xs">minutes</span></label>
 <div class="act"><button class="plain">Save</button></div>
-</div></form>
+</div></form>{{else}}<p class="pad">Trap paths <b>{{.Traps}}</b> within one hour &middot; pages not found <b>{{.NotFound}}</b> &middot; unknown share names <b>{{.Names}}</b>, within <b>{{.Minutes}}</b> min.</p>{{end}}
 </div>
 </section>
 
@@ -169,8 +172,8 @@ td.wrap { min-width:14rem; }
 {{range .Names}}{{$n := .Name}}<tr><td class="n"><code>{{.Name}}</code>{{if .IsSuspended}} <span class="chip warn">suspended</span>{{end}}</td>
 {{range $i, $c := .Today}}<td class="r" data-n="name-{{$n}}-{{index $.Reasons $i}}">{{$c}}</td>{{end}}
 <td class="mut">{{.Filter}}</td><td class="mut">{{.Bans}}</td>
-<td class="r"><form method="post" action="/admin/protection/names/{{.Name}}/{{if .IsSuspended}}resume{{else}}suspend{{end}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="plain">{{if .IsSuspended}}Resume{{else}}Suspend{{end}}</button></form>
-<form method="post" action="/admin/share/names/{{.Name}}/revoke" onsubmit="return confirm('Revoke and forbid this name?')"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Revoke</button></form></td></tr>
+<td class="r">{{if $.Admin}}<form method="post" action="/admin/protection/names/{{.Name}}/{{if .IsSuspended}}resume{{else}}suspend{{end}}"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="plain">{{if .IsSuspended}}Resume{{else}}Suspend{{end}}</button></form>
+<form method="post" action="/admin/share/names/{{.Name}}/revoke" onsubmit="return confirm('Revoke and forbid this name?')"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Revoke</button></form>{{end}}</td></tr>
 {{end}}</table>{{else}}<p class="mut">No shared name.</p>{{end}}
 <p class="mut xs pad">Refused today by reason. Suspending refuses every visitor of a name until you resume it.</p>
 </div>
@@ -182,17 +185,17 @@ td.wrap { min-width:14rem; }
 {{if .Allow}}<table>
 <tr><th>Address or range</th><th>Note</th><th>Added</th><th></th></tr>
 {{range .Allow}}<tr><td class="n"><code>{{.Prefix}}</code></td><td class="mut wrap">{{.Note}}</td><td class="mut">{{ago .Added $.Now}}</td>
-<td class="r"><form method="post" action="/admin/protection/allow/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Remove</button></form></td></tr>
+<td class="r">{{if $.Admin}}<form method="post" action="/admin/protection/allow/{{.ID}}/delete"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Remove</button></form>{{end}}</td></tr>
 {{end}}</table>{{else}}<p class="mut">No address is let through every filter.</p>{{end}}
 </div>
-<div class="bd">
+{{if .Admin}}<div class="bd">
 <form method="post" action="/admin/protection/allow" style="display:block"><input type="hidden" name="csrf" value="{{.CSRF}}">
 <div class="fields">
 <label>Address or range<input name="value" required placeholder="203.0.113.9 or 203.0.113.0/24"></label>
 <label>Note<input name="note" maxlength="200"></label>
 <div class="act"><button class="plain">Allow</button></div>
 </div></form>
-</div>
+</div>{{end}}
 </section>
 
 <section class="card" id="caps">
