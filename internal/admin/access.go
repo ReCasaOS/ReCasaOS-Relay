@@ -52,9 +52,17 @@ func (h *handler) renderAccess(w http.ResponseWriter, r *http.Request, created m
 	ctx, cancel := writeCtx(r)
 	defer cancel()
 	now := h.deps.Now()
+	// A token just made is shown even if the lists cannot be read: it is never shown again.
+	fail := func(what string, err error) bool {
+		if created == nil {
+			h.storeError(w, what, err)
+			return true
+		}
+		log.Printf("admin: %s: %v", what, err)
+		return false
+	}
 	ts, err := h.deps.Store.AdminTokens(ctx)
-	if err != nil {
-		h.storeError(w, "admin tokens", err)
+	if err != nil && fail("admin tokens", err) {
 		return
 	}
 	views := make([]tokenView, len(ts))
@@ -66,8 +74,7 @@ func (h *handler) renderAccess(w http.ResponseWriter, r *http.Request, created m
 		action = ""
 	}
 	acts, err := h.deps.Store.AdminActions(ctx, action, activityShown)
-	if err != nil {
-		h.storeError(w, "admin actions", err)
+	if err != nil && fail("admin actions", err) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

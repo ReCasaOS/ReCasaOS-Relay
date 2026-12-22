@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -265,5 +266,23 @@ func TestStreamEndsOnRevoke(t *testing.T) {
 	case <-ended:
 	case <-time.After(5 * time.Second):
 		t.Fatal("the stream outlived its token")
+	}
+}
+
+type failingLists struct{ store.Store }
+
+func (failingLists) AdminActions(context.Context, string, int) ([]store.AdminAction, error) {
+	return nil, errors.New("disk I/O error")
+}
+
+// The reply to a creation still shows the token when the lists cannot be read.
+func TestTokenShownWhenListsFail(t *testing.T) {
+	e := setup(t)
+	e = e.withDeps(t, func(d *Deps) { d.Store = failingLists{e.st} })
+	if tok := mint(t, e, "ops", "admin", "7"); len(tok) < MinTokenLen {
+		t.Fatalf("token %q", tok)
+	}
+	if w := e.do("GET", "/admin/access", token, nil); w.Code != 500 {
+		t.Fatalf("plain load with a failing store: %d", w.Code)
 	}
 }
