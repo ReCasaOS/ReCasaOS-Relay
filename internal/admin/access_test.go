@@ -286,3 +286,44 @@ func TestTokenShownWhenListsFail(t *testing.T) {
 		t.Fatalf("plain load with a failing store: %d", w.Code)
 	}
 }
+
+type failingTokens struct{ store.Store }
+
+func (failingTokens) AdminTokens(context.Context) ([]store.AdminToken, error) {
+	return nil, errors.New("disk I/O error")
+}
+
+// While the token table cannot be read, a wrong password still counts against the limit, and a
+// full limiter still refuses a new address; ADMIN_TOKEN needs no read and still opens the pages.
+func TestStoreErrorCountsAsFailure(t *testing.T) {
+	e := setup(t)
+	h, err := New(Config{Token: token, ClientHeader: "X-Client-IP"}, Deps{Store: failingTokens{e.st}, Headscale: e.hs, Now: func() time.Time { return t0 }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(ip, pass string) int {
+		r := httptest.NewRequest("GET", "/admin/journal", nil)
+		r.Header.Set("X-Client-IP", ip)
+		r.SetBasicAuth("admin", pass)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	if c := get("192.0.2.9", token); c != 200 {
+		t.Fatalf("ADMIN_TOKEN with the store failing: %d", c)
+	}
+	for i := 0; i < requestsPerHour; i++ {
+		if c := get("192.0.2.1", "wrong"); c != 500 {
+			t.Fatalf("attempt %d: %d, want 500", i, c)
+		}
+	}
+	if c := get("192.0.2.1", "wrong"); c != 429 {
+		t.Fatalf("past the limit: %d, want 429", c)
+	}
+	for i := 0; i < 100_000; i++ { // the limiter's key cap (ratelimit.defaultMaxKeys)
+		get("10."+strconv.Itoa(i>>16)+"."+strconv.Itoa(i>>8&255)+"."+strconv.Itoa(i&255), "wrong")
+	}
+	if c := get("198.51.100.1", "wrong"); c != 429 {
+		t.Fatalf("new address with a full limiter: %d, want 429", c)
+	}
+}

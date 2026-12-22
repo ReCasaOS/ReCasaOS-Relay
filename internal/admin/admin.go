@@ -199,7 +199,11 @@ func (h *handler) guard(next http.Handler) http.Handler {
 			var err error
 			if me, ok, err = h.identify(r.Context(), pass); err != nil {
 				log.Printf("admin: admin tokens: %v", err)
-				h.limiter.Allow(ip) // counted like a failure: a store fault must not lift the limit
+				// Counted like a failure: a store fault must not lift the limit.
+				if ok, _ := h.limiter.Allow(ip); !ok {
+					http.Error(w, "too many requests", http.StatusTooManyRequests)
+					return
+				}
 				http.Error(w, "store error", http.StatusInternalServerError)
 				return
 			}
