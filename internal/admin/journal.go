@@ -315,6 +315,9 @@ func (h *handler) journalStream(w http.ResponseWriter, r *http.Request) {
 			msg = `data: {"dropped":` + strconv.Itoa(dropped) + "}\n\n"
 			dropped = 0
 		case <-beat.C:
+			if !h.active(ctx, whoOf(r)) { // revoked or expired since the stream opened
+				return
+			}
 			msg = ": ping\n\n"
 		}
 		if !write(msg) {

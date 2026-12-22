@@ -199,6 +199,7 @@ func (h *handler) guard(next http.Handler) http.Handler {
 			var err error
 			if me, ok, err = h.identify(r.Context(), pass); err != nil {
 				log.Printf("admin: admin tokens: %v", err)
+				h.limiter.Allow(ip) // counted like a failure: a store fault must not lift the limit
 				http.Error(w, "store error", http.StatusInternalServerError)
 				return
 			}
@@ -283,6 +284,24 @@ func (h *handler) identify(ctx context.Context, pass string) (who, bool, error) 
 	}
 	me.id, me.name, me.role = t.ID, t.Name, t.Role
 	return me, true, nil
+}
+
+// active reports whether the token of me still opens the pages: a live journal checks it at each
+// heartbeat, so a revocation also ends the streams already open. A store error keeps the stream.
+func (h *handler) active(ctx context.Context, me who) bool {
+	if me.id == 0 {
+		return true // ADMIN_TOKEN
+	}
+	ts, err := h.deps.Store.AdminTokens(ctx)
+	if err != nil {
+		return true
+	}
+	for _, t := range ts {
+		if t.ID == me.id {
+			return t.Expires.IsZero() || h.deps.Now().Before(t.Expires)
+		}
+	}
+	return false
 }
 
 // client is the address the rate limit counts: the one `front` set, else the TCP peer.
@@ -549,6 +568,8 @@ func (h *handler) removeNode(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "upstream error, retry", http.StatusBadGateway)
 				return
 			}
+			// Recorded now: the node is gone from Headscale even if a store row below fails.
+			h.act(r, "node_remove", n.Hostname, "fleet "+f.ID)
 			// A box has no device row and a device no box key: each delete is a no-op for the other.
 			// Dropping the key now (its name cascades to quarantine) closes the tunnel at the next revalidation.
 			for _, del := range []func(context.Context, string) error{h.deps.Store.DeleteDevice, h.deps.Store.DeleteBoxKey} {
@@ -559,7 +580,6 @@ func (h *handler) removeNode(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			log.Printf("admin: fleet %s: node %s removed", f.ID, n.Hostname)
-			h.act(r, "node_remove", n.Hostname, "fleet "+f.ID)
 		}
 	}
 	http.Redirect(w, r, "/admin/", http.StatusSeeOther)

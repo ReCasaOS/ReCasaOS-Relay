@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/ReCasaOS/recasaos-relay/internal/store"
@@ -83,8 +84,9 @@ func (h *handler) renderAccess(w http.ResponseWriter, r *http.Request, created m
 // front journal would keep. Only its SHA-256 is stored.
 func (h *handler) createToken(w http.ResponseWriter, r *http.Request) {
 	name, role := strings.TrimSpace(r.PostFormValue("name")), r.PostFormValue("role")
-	if n := utf8.RuneCountInString(name); n < 1 || n > 64 || strings.EqualFold(name, "env") {
-		http.Error(w, "name: 1 to 64 characters, not env (the name of ADMIN_TOKEN in the activity list)", http.StatusBadRequest)
+	// Printable only: an invisible character would let "env\u200b" pass for ADMIN_TOKEN in the activity list.
+	if n := utf8.RuneCountInString(name); n < 1 || n > 64 || strings.EqualFold(name, "env") || strings.IndexFunc(name, func(c rune) bool { return !unicode.IsPrint(c) }) >= 0 {
+		http.Error(w, "name: 1 to 64 printable characters, not env (the name of ADMIN_TOKEN in the activity list)", http.StatusBadRequest)
 		return
 	}
 	if role != roleAdmin && role != roleReader {

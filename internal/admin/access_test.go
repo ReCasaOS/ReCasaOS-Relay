@@ -4,12 +4,16 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ReCasaOS/recasaos-relay/internal/journal"
 	"github.com/ReCasaOS/recasaos-relay/internal/store"
 )
 
@@ -80,6 +84,7 @@ func TestTokenFormChecks(t *testing.T) {
 		{"name", "x", "role", "root", "days", "7"},    // unknown role
 		{"name", "x", "role", "admin", "days", "12"},  // not one of the durations
 		{"name", strings.Repeat("n", 65), "role", "admin", "days", "7"},
+		{"name", "env\u200b", "role", "admin", "days", "7"}, // passes for env once shown
 	} {
 		if w := e.do("POST", "/admin/access/tokens", token, form(e, f...)); w.Code != 400 {
 			t.Errorf("%v: %d", f, w.Code)
@@ -229,3 +234,36 @@ func TestReaderSeesPagesWithoutForms(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// A live journal ends at its next heartbeat once its token is revoked.
+func TestStreamEndsOnRevoke(t *testing.T) {
+	defer func(d time.Duration) { streamHeartbeat = d }(streamHeartbeat)
+	streamHeartbeat = 50 * time.Millisecond
+	e := setup(t).withJournal(t, &journal.Reader{Dirs: []string{t.TempDir()}})
+	rd := mint(t, e, "watcher", "reader", "7")
+	srv := httptest.NewServer(e.h)
+	t.Cleanup(srv.Close)
+	req, _ := http.NewRequest("GET", srv.URL+"/admin/journal/stream", nil)
+	req.SetBasicAuth("x", rd)
+	resp, err := srv.Client().Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		t.Fatalf("%v %v", err, resp)
+	}
+	defer resp.Body.Close()
+	ended := make(chan struct{})
+	go func() { io.Copy(io.Discard, resp.Body); close(ended) }()
+	select {
+	case <-ended:
+		t.Fatal("stream ended before the revocation")
+	case <-time.After(200 * time.Millisecond):
+	}
+	ts, _ := e.st.AdminTokens(context.Background())
+	if err := e.st.RevokeAdminToken(context.Background(), ts[0].ID, t0); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream outlived its token")
+	}
+}
