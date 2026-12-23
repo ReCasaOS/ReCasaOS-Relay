@@ -380,9 +380,9 @@ func (h *handler) index(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Like the devices below, a failure must not take the fleets down.
-	names, err := h.deps.Store.ListNames(ctx)
-	if err != nil {
-		log.Printf("admin: list names: %v", err)
+	names, namesErr := h.deps.Store.ListNames(ctx)
+	if namesErr != nil {
+		log.Printf("admin: list names: %v", namesErr)
 	}
 	banned, err := h.deps.Store.BannedNames(ctx)
 	if err != nil {
@@ -415,9 +415,9 @@ func (h *handler) index(w http.ResponseWriter, r *http.Request) {
 	}
 	// A failure here must not take the whole page down: the operator still needs the fleets, so
 	// every node is then shown as a box.
-	devices, err := h.deps.Store.AllDevices(ctx)
-	if err != nil {
-		log.Printf("admin: list devices: %v", err)
+	devices, devErr := h.deps.Store.AllDevices(ctx)
+	if devErr != nil {
+		log.Printf("admin: list devices: %v", devErr)
 	}
 	known := map[string]bool{}
 	for _, f := range all {
@@ -524,6 +524,7 @@ func (h *handler) index(w http.ResponseWriter, r *http.Request) {
 		views[i].Series = fleetSeries(fleetPoints[v.ID], names, cr, start)
 		views[i].Chart = stackedChart(views[i].Series, cr.n, kind)
 	}
+	box := h.box(ctx, r.URL.Query().Get("box"), views, boxFacts{devices, devErr == nil, names, namesErr == nil}, fleetPoints, cr, start, kind)
 	check := h.checkInput(ctx, now, views, live.OK)
 	todo := attention(check)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -532,11 +533,78 @@ func (h *handler) index(w http.ResponseWriter, r *http.Request) {
 		"Fleets": views, "Nodes": nodes, "DeviceCount": deviceCount, "Online": online, "Now": now,
 		"MaxFleets": h.cfg.MaxFleets, "NodesPerFleet": h.cfg.NodesPerFleet, "CSRF": whoOf(r).csrf, "Admin": whoOf(r).role == roleAdmin,
 		"Month": monthTotal, "SharedMonth": sharedTotal, "Kind": kind, "UpNow": upNow, "Live": live.OK, "Deleted": deleted, "DeletedShared": deletedShared,
-		"Reference": h.cfg.MonthlyReference, "Range": rangeKey,
+		"Reference": h.cfg.MonthlyReference, "Range": rangeKey, "Box": box,
 		"Names": names, "Banned": banned, "Reserved": sharename.Reserved(), "Version": h.cfg.Version,
 	}); err != nil && r.Context().Err() == nil {
 		log.Printf("admin: render: %v", err)
 	}
+}
+
+// boxView is the panel of one node (?box=<node id>): only what the relay already holds. It has
+// no route, latency or DERP region: the relay does not know them.
+type boxView struct {
+	nodeView
+	Fleet     string
+	Kind      string    // "box" or "device"; "" when the device list could not be read
+	Added     time.Time // devices only, the last join; zero: unknown
+	Name      string    // its shared name, "" for none
+	NameKnown bool      // false: the names could not be read
+	Metering  bool      // a meter is configured
+	Chart     template.HTML
+	Series    []chartSeries
+}
+
+// boxFacts are the index's reads the panel needs, with whether each succeeded.
+type boxFacts struct {
+	devices   map[string]string
+	devicesOK bool
+	names     []store.NameRow
+	namesOK   bool
+}
+
+// box builds the panel of node id, or nil when no listed node has that id. Its chart is the node's
+// share of the fleet points already read, so it follows the page's range and kind.
+func (h *handler) box(ctx context.Context, id string, views []fleetView, f boxFacts, fleetPoints map[string][]store.UsagePoint, cr chartRange, start time.Time, kind string) *boxView {
+	if id == "" {
+		return nil
+	}
+	var b *boxView
+	for _, v := range views {
+		for _, n := range append(append([]nodeView(nil), v.Nodes...), v.Devices...) {
+			if n.ID == id {
+				b = &boxView{nodeView: n, Fleet: v.ID, NameKnown: f.namesOK, Metering: h.deps.Meter != nil}
+			}
+		}
+	}
+	if b == nil {
+		return nil
+	}
+	switch {
+	case !f.devicesOK:
+	case f.devices[b.ID] == b.Fleet:
+		b.Kind = "device"
+		if at, err := h.deps.Store.DeviceAdded(ctx, b.ID); err == nil {
+			b.Added = at
+		} else {
+			log.Printf("admin: device %s added: %v", b.ID, err)
+		}
+	default:
+		b.Kind = "box"
+	}
+	for _, nr := range f.names {
+		if nr.NodeID == b.ID {
+			b.Name = nr.Name
+		}
+	}
+	var own []store.UsagePoint
+	for _, p := range fleetPoints[b.Fleet] {
+		if p.NodeID == b.ID {
+			own = append(own, p)
+		}
+	}
+	b.Series = fleetSeries(own, map[string]string{b.ID: b.Hostname}, cr, start)
+	b.Chart = stackedChart(b.Series, cr.n, kind)
+	return b
 }
 
 func (h *handler) deleteFleet(w http.ResponseWriter, r *http.Request) {

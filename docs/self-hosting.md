@@ -382,6 +382,19 @@ Above the tiles, one sentence says how many fleets and boxes there are, how many
 - a fleet the janitor will remove within 3 days unless a node comes online;
 - a node key expired or expiring within 7 days.
 
+### One box at a glance
+
+Click a node's name in a fleet to open its panel under the row; click it again to close it. The
+panel stays open across the page's 15-second reload, and its link can be shared (`?box=<node id>`).
+It shows only what the relay already holds: the fleet, whether it is a box or a device (and, for a
+device, when it last joined), its tailnet addresses, online state or last seen, key expiry, what it
+relayed and shared this month, what it relays right now (when metering is on), and its shared
+name. Its chart is that node's part of the fleet chart, with the same range and relayed/shared
+choice. When the relay could not read something, the panel says "unknown" rather than zero.
+
+The relay does not know whether a box reaches its peers directly or through the relay, its
+latency, or the DERP region it uses, so the panel does not show them.
+
 ### Named tokens and readers
 
 `/admin/access` gives each person their own token instead of sharing `ADMIN_TOKEN`. Create one with a name, a role and a lifetime (7, 30, 90 or 365 days, or no end): the token is shown once, on the page that answers the creation, and only its SHA-256 is stored, so copy it then. It goes in the password field, like `ADMIN_TOKEN`. The list shows each token's role, creation, expiry and last use (written at most once a minute), and revokes any of them except the one you are signed in with. An expired or revoked token is refused like a wrong one, and counts towards the 120 failures an hour.
