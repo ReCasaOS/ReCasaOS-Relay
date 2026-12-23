@@ -89,8 +89,7 @@ func attention(in checkInput) []checkItem {
 		case !f.Enabled || f.LastError == "": // the error text is never shown here: it may hold a key of the URL
 		case f.LastOK.IsZero():
 			add("External list "+f.Name+" has never downloaded.", "/admin/protection#feeds")
-		// A list is only retried every EverySec: past one period plus a day, its tries have failed for a day.
-		case in.Now.Sub(f.LastOK) > feedFailWarn+time.Duration(f.EverySec)*time.Second:
+		case !f.FailSince.IsZero() && in.Now.Sub(f.FailSince) > feedFailWarn:
 			add("External list "+f.Name+" has failed for over a day: last download "+ago(f.LastOK, in.Now)+".", "/admin/protection#feeds")
 		}
 	}

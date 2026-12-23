@@ -105,3 +105,26 @@ func TestOpenGivesAnOlderDatabaseTheOrigin(t *testing.T) {
 		again.Close()
 	}
 }
+
+// A relay's lists from before fail_since open as they are, with no failure on record.
+func TestOpenGivesOlderFeedsFailSince(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "relay.db")
+	old, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec(protectSchema + `
+		ALTER TABLE share_feeds DROP COLUMN fail_since;
+		INSERT INTO share_feeds (name, url, auth_name, auth_value, format, "column", every_s, max_entries, enabled, note, preset, last_try, last_ok, last_error, count)
+		VALUES ('old', 'https://x', '', '', 'text', 0, 3600, 10, 1, '', '', 5, 5, 'boom', 3);`); err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s := open(t, path)
+	fs, err := s.Feeds(context.Background())
+	if err != nil || len(fs) != 1 || fs[0].Name != "old" || !fs[0].FailSince.IsZero() {
+		t.Fatalf("feeds = %+v, %v", fs, err)
+	}
+}
