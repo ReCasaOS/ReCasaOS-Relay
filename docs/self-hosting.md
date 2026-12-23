@@ -377,7 +377,7 @@ Above the tiles, one sentence says how many fleets and boxes there are, how many
 - the journal off (`LOG_DIR` empty, or the folder could not be opened), or `enrolment`'s journal having lost lines in the last 24 hours;
 - the disk holding `relay.db` more than 85 % full (Linux only);
 - an external block list, turned on, that has never downloaded or whose tries have failed for over a day;
-- more than 100 automatic bans since 00:00 UTC;
+- more than 100 automatic bans started since 00:00 UTC and still in force;
 - a fleet at 80 % or past the monthly reference (`MONTHLY_TRAFFIC_REFERENCE`);
 - a fleet the janitor will remove within 3 days unless a node comes online;
 - a node key expired or expiring within 7 days.

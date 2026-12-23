@@ -204,6 +204,10 @@ document.querySelectorAll('details[data-id]').forEach(function (d) {
 // A link from the list above (#fleet-ID) lands on that fleet: open it.
 var target = location.hash && document.getElementById(location.hash.slice(1))
 if (target && target.tagName === 'DETAILS') target.open = true
+// And on a click, which changes the hash without a load (or not at all on a second click).
+document.querySelectorAll('#check a[href^="#fleet-"]').forEach(function (a) {
+  a.addEventListener('click', function () { var d = document.getElementById(a.getAttribute('href').slice(1)); if (d) d.open = true })
+})
 // Once: the reload keeps the hash, which would reopen a fleet the operator folded.
 if (target) history.replaceState(null, '', location.pathname + location.search)
 </script>

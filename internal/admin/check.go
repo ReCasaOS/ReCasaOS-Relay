@@ -153,12 +153,14 @@ func (h *handler) checkInput(ctx context.Context, now time.Time, views []fleetVi
 	var err error
 	if in.Feeds, err = h.deps.Store.Feeds(ctx); err != nil {
 		log.Printf("admin: feeds: %v", err)
+		in.Feeds = nil // rows read before the error would make a partial list
 	}
 	y, m, d := now.UTC().Date()
 	day := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 	bans, err := h.deps.Store.ManualBans(ctx, now)
 	if err != nil {
 		log.Printf("admin: manual bans: %v", err)
+		bans = nil // nor a partial count
 	}
 	for _, b := range bans {
 		if strings.HasPrefix(b.Note, store.AutoNote) && !b.Since.Before(day) {
