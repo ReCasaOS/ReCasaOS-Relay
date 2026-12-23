@@ -70,6 +70,10 @@ func TestBoxPanelShowsWhatTheRelayKnows(t *testing.T) {
 			t.Errorf("page lacks %q", want)
 		}
 	}
+	// Another fleet's range links do not carry the box: they would scroll back to it.
+	if tabs := between(t, body[strings.Index(body, `<details data-id="bbbb"`):], `<div class="tabs">`, "</div>"); strings.Contains(tabs, "box=") {
+		t.Errorf("fleet bbbb's links carry the box: %s", tabs)
+	}
 	// kind=shared: the box chart follows it.
 	if p := boxPanel(t, get(t, e, "/admin/?range=1h&kind=shared&box="+one), one); !strings.Contains(p, "<polygon") || !strings.Contains(p, "shared rate per node") {
 		t.Errorf("shared box chart:\n%s", p)
