@@ -69,13 +69,17 @@ func attention(in checkInput) []checkItem {
 		}
 	}
 	if len(down) > 0 {
-		add("Headscale did not answer for "+plural(len(down), "fleet", "fleets")+": their nodes are not listed.", "#fleet-"+down[0])
+		their := "their"
+		if len(down) == 1 {
+			their = "its"
+		}
+		add("Headscale did not answer for "+plural(len(down), "fleet", "fleets")+": "+their+" nodes are not listed.", "#fleet-"+down[0])
 	}
 	switch {
 	case !in.JournalOn:
-		add("The journal is off (LOG_DIR is empty): no event is written.", "/admin/journal")
+		add("The journal is off: LOG_DIR is empty or could not be opened (see the container log).", "/admin/journal")
 	case !in.JournalLost.IsZero() && in.Now.Sub(in.JournalLost) < journalLostWarn:
-		add("The journal lost lines "+ago(in.JournalLost, in.Now)+": the disk may be full or too slow.", "/admin/journal")
+		add("The journal lost lines in the last 24 hours: the disk may be full or too slow.", "/admin/journal")
 	}
 	if in.DiskOK && in.DiskPct > diskWarnPct {
 		add("The data disk is "+strconv.Itoa(in.DiskPct)+" % full.", "")
@@ -85,8 +89,9 @@ func attention(in checkInput) []checkItem {
 		case !f.Enabled || f.LastError == "": // the error text is never shown here: it may hold a key of the URL
 		case f.LastOK.IsZero():
 			add("External list "+f.Name+" has never downloaded.", "/admin/protection#feeds")
-		case in.Now.Sub(f.LastOK) > feedFailWarn:
-			add("External list "+f.Name+" has failed for over a day.", "/admin/protection#feeds")
+		// A list is only retried every EverySec: past one period plus a day, its tries have failed for a day.
+		case in.Now.Sub(f.LastOK) > feedFailWarn+time.Duration(f.EverySec)*time.Second:
+			add("External list "+f.Name+" has failed for over a day: last download "+ago(f.LastOK, in.Now)+".", "/admin/protection#feeds")
 		}
 	}
 	if in.AutoToday > autoBansDayWarn {

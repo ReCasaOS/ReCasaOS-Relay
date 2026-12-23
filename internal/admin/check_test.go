@@ -47,9 +47,9 @@ func TestAttentionPoints(t *testing.T) {
 			in.Fleets = append(in.Fleets, fleetView{ID: "bbbb", Err: true}, fleetView{ID: "cccc", Err: true})
 		}},
 		{"journal off", "The journal is off", "/admin/journal", func(in *checkInput) { in.JournalOn = false }},
-		{"journal lost", "The journal lost lines 2 h ago", "/admin/journal", func(in *checkInput) { in.JournalLost = t0.Add(-2 * time.Hour) }},
+		{"journal lost", "The journal lost lines in the last 24 hours", "/admin/journal", func(in *checkInput) { in.JournalLost = t0.Add(-2 * time.Hour) }},
 		{"disk", "The data disk is 91 % full", "", func(in *checkInput) { in.DiskPct = 91 }},
-		{"feed failing", "External list Spamhaus has failed for over a day", "/admin/protection#feeds", func(in *checkInput) {
+		{"feed failing", "External list Spamhaus has failed for over a day: last download 25 h ago", "/admin/protection#feeds", func(in *checkInput) {
 			in.Feeds = []store.Feed{{Name: "Spamhaus", Enabled: true, LastOK: t0.Add(-25 * time.Hour), LastError: "status 500"}}
 		}},
 		{"feed never", "External list Mine has never downloaded", "/admin/protection#feeds", func(in *checkInput) {
@@ -80,6 +80,7 @@ func TestAttentionThresholds(t *testing.T) {
 	in.Fleets[0].RemoveAt = t0.Add(4 * 24 * time.Hour)
 	in.Feeds = []store.Feed{
 		{Name: "recent", Enabled: true, LastOK: t0.Add(-23 * time.Hour), LastError: "x"},
+		{Name: "daily", Enabled: true, EverySec: 86400, LastOK: t0.Add(-24*time.Hour - time.Minute), LastError: "x"}, // its next try is not due yet
 		{Name: "off", Enabled: false, LastError: "x"},
 		{Name: "fine", Enabled: true, LastOK: t0.Add(-48 * time.Hour)},
 	}

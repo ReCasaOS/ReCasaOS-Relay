@@ -204,6 +204,8 @@ document.querySelectorAll('details[data-id]').forEach(function (d) {
 // A link from the list above (#fleet-ID) lands on that fleet: open it.
 var target = location.hash && document.getElementById(location.hash.slice(1))
 if (target && target.tagName === 'DETAILS') target.open = true
+// Once: the reload keeps the hash, which would reopen a fleet the operator folded.
+if (target) history.replaceState(null, '', location.pathname + location.search)
 </script>
 </body>
 </html>

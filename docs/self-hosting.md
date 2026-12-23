@@ -374,9 +374,9 @@ Above the tiles, one sentence says how many fleets and boxes there are, how many
 
 - metering configured but `derper` not answering;
 - Headscale not answering for some fleets (their nodes are not listed);
-- the journal off (`LOG_DIR` empty), or `enrolment`'s journal having lost lines in the last 24 hours;
+- the journal off (`LOG_DIR` empty, or the folder could not be opened), or `enrolment`'s journal having lost lines in the last 24 hours;
 - the disk holding `relay.db` more than 85 % full (Linux only);
-- an external block list, turned on, that has never downloaded or has failed for over a day;
+- an external block list, turned on, that has never downloaded or whose tries have failed for over a day;
 - more than 100 automatic bans since 00:00 UTC;
 - a fleet at 80 % or past the monthly reference (`MONTHLY_TRAFFIC_REFERENCE`);
 - a fleet the janitor will remove within 3 days unless a node comes online;
