@@ -74,6 +74,8 @@ type Store interface {
 	DeviceIDs(ctx context.Context, fleetID string) (map[string]bool, error)
 	// AllDevices maps node id to fleet id.
 	AllDevices(ctx context.Context) (map[string]string, error)
+	// DeviceAdded is when the device last joined (a re-join resets it); unknown id is ErrNotFound.
+	DeviceAdded(ctx context.Context, nodeID string) (time.Time, error)
 	// DeleteDevice removes a device; an unknown id is not an error.
 	DeleteDevice(ctx context.Context, nodeID string) error
 
@@ -673,6 +675,18 @@ func (s *sqlStore) DeviceIDs(ctx context.Context, fleetID string) (map[string]bo
 		return nil, fmt.Errorf("store: device ids: %w", err)
 	}
 	return out, nil
+}
+
+func (s *sqlStore) DeviceAdded(ctx context.Context, nodeID string) (time.Time, error) {
+	var at int64
+	err := s.db.QueryRowContext(ctx, `SELECT added FROM devices WHERE node_id = ?`, nodeID).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, ErrNotFound
+	}
+	if err != nil {
+		return time.Time{}, fmt.Errorf("store: device added: %w", err)
+	}
+	return time.Unix(0, at).UTC(), nil
 }
 
 func (s *sqlStore) AllDevices(ctx context.Context) (map[string]string, error) {

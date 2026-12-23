@@ -129,3 +129,19 @@ func TestAllDevices(t *testing.T) {
 		t.Fatalf("after delete = %v", all)
 	}
 }
+
+func TestDeviceAdded(t *testing.T) {
+	ctx := context.Background()
+	s := open(t, filepath.Join(t.TempDir(), "r.db"))
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	s.CreateFleet(ctx, fleet("f1", now))
+	if err := s.AddDevice(ctx, "f1", "n1", now); err != nil {
+		t.Fatal(err)
+	}
+	if at, err := s.DeviceAdded(ctx, "n1"); err != nil || !at.Equal(now) {
+		t.Fatalf("added = %v, %v", at, err)
+	}
+	if _, err := s.DeviceAdded(ctx, "n2"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown device: %v, want ErrNotFound", err)
+	}
+}

@@ -89,6 +89,10 @@ a.chip { background:var(--accentbg); color:var(--accent); text-decoration:none; 
 .check { margin-bottom:1rem; } .check .pad { display:flex; align-items:center; gap:.625rem; }
 .check ul { margin:0; padding:.5rem 1rem .75rem 2.25rem; border-top:1px solid var(--line); } .check li + li { margin-top:.25rem; }
 .check a { color:var(--fg); } .check a:hover { color:var(--accent); }
+td.n a { color:inherit; } td.n a:hover, td.n a[aria-expanded] { color:var(--accent); }
+tr.box > td { padding:0; border-top:0; } tr.box .chart { border-top:1px solid var(--line); }
+.facts { display:grid; grid-template-columns:max-content 1fr; gap:.3rem 1.25rem; margin:0; padding:.75rem 1rem; font-size:.8125rem; }
+.facts dt { color:var(--mut); } .facts dd { margin:0; }
 {{end}}{{template "css"}}</style>
 </head>
 <body>
@@ -113,7 +117,7 @@ a.chip { background:var(--accentbg); color:var(--accent); text-decoration:none; 
 <div class="stat"><b>{{if .Live}}{{rate .UpNow}}{{else}}–{{end}}</b><span>relayed now{{if not .Live}} · metering unavailable{{end}}</span></div>
 </div>
 {{define "row"}}<tr data-node-id="{{.N.ID}}" data-up-month="{{.N.UpMonth}}">
-<td class="n">{{.N.Hostname}}</td><td class="mut"><code>{{join .N.IPs ", "}}</code></td>
+<td class="n">{{if and .R.Box (eq .R.Box.ID .N.ID)}}<a href="?range={{.R.Range}}{{if eq .R.Kind "shared"}}&amp;kind=shared{{end}}#fleet-{{.F}}" aria-expanded="true">{{.N.Hostname}}</a>{{else}}<a href="?range={{.R.Range}}{{if eq .R.Kind "shared"}}&amp;kind=shared{{end}}&amp;box={{.N.ID}}#box-{{.N.ID}}">{{.N.Hostname}}</a>{{end}}</td><td class="mut"><code>{{join .N.IPs ", "}}</code></td>
 <td>{{if .N.Online}}<span class="st"><span class="dot on"></span><span class="on">online</span></span>{{else}}<span class="st"><span class="dot off"></span><span class="off">offline</span></span>{{if not .N.LastSeen.IsZero}} <span class="mut">· {{ago .N.LastSeen .R.Now}}</span>{{end}}{{end}}</td>
 <td class="rt">{{if .R.Live}}{{if .N.Idle}}<span class="mut">≈ 0 relayed</span>{{else}}<span class="dn">↓ {{rate .N.Down}}</span> <span class="up">↑ {{rate .N.Up}}</span>{{end}}{{end}}</td>
 <td class="mut rt r">{{bytes .N.UpMonth}} this month</td>
@@ -121,10 +125,28 @@ a.chip { background:var(--accentbg); color:var(--accent); text-decoration:none; 
 <td class="mut">{{if not .N.Expiry.IsZero}}<span class="{{if expired .N.Expiry .R.Now}}err{{end}}">key {{if expired .N.Expiry .R.Now}}expired{{else}}expires {{until .N.Expiry .R.Now}}{{end}}</span>{{end}}</td>
 <td class="r">{{if .R.Admin}}<form method="post" action="/admin/fleets/{{.F}}/nodes/{{.N.ID}}/remove" onsubmit="return confirm('Remove this node?')">
 <input type="hidden" name="csrf" value="{{.R.CSRF}}"><button>Remove</button></form>{{end}}</td>
-</tr>{{end}}
+</tr>{{if and .R.Box (eq .R.Box.ID .N.ID)}}{{template "box" .R}}{{end}}{{end}}
+{{define "boxq"}}{{with .Box}}&amp;box={{.ID}}#box-{{.ID}}{{end}}{{end}}
+{{define "box"}}{{with .Box}}<tr class="box" id="box-{{.ID}}"><td colspan="8">
+<dl class="facts">
+<dt>Fleet</dt><dd><code>{{.Fleet}}</code></dd>
+<dt>Kind</dt><dd>{{if .Kind}}{{.Kind}}{{else}}unknown · the device list could not be read{{end}}</dd>
+{{if eq .Kind "device"}}<dt>Added</dt><dd>{{if .Added.IsZero}}unknown{{else}}{{ago .Added $.Now}}{{end}}</dd>{{end}}
+<dt>Addresses</dt><dd><code>{{join .IPs ", "}}</code></dd>
+<dt>State</dt><dd>{{if .Online}}online{{else}}offline · {{if .LastSeen.IsZero}}last seen unknown{{else}}last seen {{ago .LastSeen $.Now}}{{end}}{{end}}</dd>
+<dt>Key</dt><dd>{{if .Expiry.IsZero}}does not expire{{else if expired .Expiry $.Now}}<span class="err">expired</span>{{else}}expires {{until .Expiry $.Now}}{{end}}</dd>
+<dt>Relayed this month</dt><dd>{{bytes .UpMonth}}</dd>
+<dt>Shared this month</dt><dd>{{bytes .SharedMonth}}</dd>
+<dt>Relaying now</dt><dd>{{if $.Live}}{{if .Idle}}≈ 0{{else}}<span class="dn">↓ {{rate .Down}}</span> <span class="up">↑ {{rate .Up}}</span>{{end}}{{else if .Metering}}unknown · metering unavailable{{else}}not measured: no metering on this relay{{end}}</dd>
+<dt>Shared name</dt><dd>{{if not .NameKnown}}unknown{{else if .Name}}<code>{{.Name}}</code>{{else}}no shared name{{end}}</dd>
+</dl>
+<div class="chart"><div class="mut xs">{{$.Kind}} traffic of this node · range and kind as chosen under the fleet</div>
+{{.Chart}}
+<div class="lg">{{range $i, $s := .Series}}<span><b class="c{{$i}}"></b>{{$s.Name}}</span>{{else}}<span>no {{$.Kind}} traffic in this range</span>{{end}}</div>
+</div></td></tr>{{end}}{{end}}
 {{define "cols"}}<tr><th>{{.}}</th><th>Addresses</th><th>State</th><th>Live</th><th class="r">Relayed / month</th><th class="r">Shared</th><th>Key</th><th></th></tr>{{end}}
 {{range .Fleets}}
-<details data-id="{{.ID}}" id="fleet-{{.ID}}"{{if .Err}} class="bad"{{end}}>
+<details data-id="{{.ID}}" id="fleet-{{.ID}}"{{if and $.Box (eq $.Box.Fleet .ID)}} open{{end}}{{if .Err}} class="bad"{{end}}>
 <summary>
 <span class="tile s {{if .Err}}g{{else}}v{{end}}" aria-hidden="true">&#9776;</span>
 <span class="id" title="{{.ID}}"><code>{{.ID}}</code></span>
@@ -150,7 +172,7 @@ a.chip { background:var(--accentbg); color:var(--accent); text-decoration:none; 
 </table>{{end}}
 </div>
 <div class="chart">
-<div class="tabs"><span class="mut">Traffic</span><a href="?range=1h{{if eq $.Kind "shared"}}&amp;kind=shared{{end}}"{{if eq $.Range "1h"}} class="cur" aria-current="page"{{end}}>1 h</a><a href="?range=24h{{if eq $.Kind "shared"}}&amp;kind=shared{{end}}"{{if eq $.Range "24h"}} class="cur" aria-current="page"{{end}}>24 h</a><a href="?range=30d{{if eq $.Kind "shared"}}&amp;kind=shared{{end}}"{{if eq $.Range "30d"}} class="cur" aria-current="page"{{end}}>30 d</a><span class="sep">&middot;</span><a href="?range={{$.Range}}"{{if ne $.Kind "shared"}} class="cur" aria-current="page"{{end}}>relayed</a><a href="?range={{$.Range}}&amp;kind=shared"{{if eq $.Kind "shared"}} class="cur" aria-current="page"{{end}}>shared</a></div>
+<div class="tabs"><span class="mut">Traffic</span><a href="?range=1h{{if eq $.Kind "shared"}}&amp;kind=shared{{end}}{{template "boxq" $}}"{{if eq $.Range "1h"}} class="cur" aria-current="page"{{end}}>1 h</a><a href="?range=24h{{if eq $.Kind "shared"}}&amp;kind=shared{{end}}{{template "boxq" $}}"{{if eq $.Range "24h"}} class="cur" aria-current="page"{{end}}>24 h</a><a href="?range=30d{{if eq $.Kind "shared"}}&amp;kind=shared{{end}}{{template "boxq" $}}"{{if eq $.Range "30d"}} class="cur" aria-current="page"{{end}}>30 d</a><span class="sep">&middot;</span><a href="?range={{$.Range}}{{template "boxq" $}}"{{if ne $.Kind "shared"}} class="cur" aria-current="page"{{end}}>relayed</a><a href="?range={{$.Range}}&amp;kind=shared{{template "boxq" $}}"{{if eq $.Kind "shared"}} class="cur" aria-current="page"{{end}}>shared</a></div>
 {{.Chart}}
 <div class="lg">{{range $i, $s := .Series}}<span><b class="c{{$i}}"></b>{{$s.Name}}</span>{{else}}<span>no {{$.Kind}} traffic in this range</span>{{end}}</div>
 </div>
