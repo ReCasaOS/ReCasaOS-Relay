@@ -368,6 +368,20 @@ The browser asks for a login: any user name, the token as the password. Use it o
 
 Its header links to **Protection** (section 14, "Protection of shared apps"), **Journal** (section 15) and, for an admin, **Access**.
 
+### What to check
+
+Above the tiles, one sentence says how many fleets and boxes there are, how many boxes are online, and how many things want a look; the list under it names each one, with a link to where it shows. It is worked out at each load from what the relay already knows, and a point leaves the list once its cause is gone; nothing is sent anywhere. The points:
+
+- metering configured but `derper` not answering;
+- Headscale not answering for some fleets (their nodes are not listed);
+- the journal off (`LOG_DIR` empty), or `enrolment`'s journal having lost lines in the last 24 hours;
+- the disk holding `relay.db` more than 85 % full (Linux only);
+- an external block list, turned on, that has never downloaded or has failed for over a day;
+- more than 100 automatic bans since 00:00 UTC;
+- a fleet at 80 % or past the monthly reference (`MONTHLY_TRAFFIC_REFERENCE`);
+- a fleet the janitor will remove within 3 days unless a node comes online;
+- a node key expired or expiring within 7 days.
+
 ### Named tokens and readers
 
 `/admin/access` gives each person their own token instead of sharing `ADMIN_TOKEN`. Create one with a name, a role and a lifetime (7, 30, 90 or 365 days, or no end): the token is shown once, on the page that answers the creation, and only its SHA-256 is stored, so copy it then. It goes in the password field, like `ADMIN_TOKEN`. The list shows each token's role, creation, expiry and last use (written at most once a minute), and revokes any of them except the one you are signed in with. An expired or revoked token is refused like a wrong one, and counts towards the 120 failures an hour.

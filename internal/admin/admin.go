@@ -45,29 +45,8 @@ const requestsPerHour = 120
 var pageHTML string
 
 var funcs = template.FuncMap{
-	"ago": func(t, now time.Time) string {
-		switch d := now.Sub(t); {
-		case d < time.Minute:
-			return "now"
-		case d < time.Hour:
-			return strconv.Itoa(int(d.Minutes())) + " min ago"
-		case d < 48*time.Hour:
-			return strconv.Itoa(int(d.Hours())) + " h ago"
-		default:
-			return strconv.Itoa(int(d.Hours()/24)) + " d ago"
-		}
-	},
-	// until formats a future instant (a node-key expiry) as "in N min/h/d".
-	"until": func(t, now time.Time) string {
-		switch d := t.Sub(now); {
-		case d < time.Hour:
-			return "in " + strconv.Itoa(int(d.Minutes())) + " min"
-		case d < 48*time.Hour:
-			return "in " + strconv.Itoa(int(d.Hours())) + " h"
-		default:
-			return "in " + strconv.Itoa(int(d.Hours()/24)) + " d"
-		}
-	},
+	"ago":     ago,
+	"until":   until,
 	"expired": func(t, now time.Time) bool { return now.After(t) },
 	"join":    strings.Join,
 	"dict": func(kv ...any) map[string]any {
@@ -79,6 +58,32 @@ var funcs = template.FuncMap{
 	},
 	"bytes": func(n int64) string { return humanBytes(float64(n)) },
 	"rate":  humanRate,
+}
+
+// ago formats a past instant as "now", "N min ago", "N h ago" or "N d ago".
+func ago(t, now time.Time) string {
+	switch d := now.Sub(t); {
+	case d < time.Minute:
+		return "now"
+	case d < time.Hour:
+		return strconv.Itoa(int(d.Minutes())) + " min ago"
+	case d < 48*time.Hour:
+		return strconv.Itoa(int(d.Hours())) + " h ago"
+	default:
+		return strconv.Itoa(int(d.Hours()/24)) + " d ago"
+	}
+}
+
+// until formats a future instant (a node-key expiry) as "in N min/h/d".
+func until(t, now time.Time) string {
+	switch d := t.Sub(now); {
+	case d < time.Hour:
+		return "in " + strconv.Itoa(int(d.Minutes())) + " min"
+	case d < 48*time.Hour:
+		return "in " + strconv.Itoa(int(d.Hours())) + " h"
+	default:
+		return "in " + strconv.Itoa(int(d.Hours()/24)) + " d"
+	}
 }
 
 var page = template.Must(template.New("page").Funcs(funcs).Parse(pageHTML))
@@ -122,6 +127,10 @@ type Deps struct {
 	Shutdown <-chan struct{}
 	// AutoBan holds the automatic bans' thresholds; a true nil interface when they are off.
 	AutoBan AutoBan
+	// JournalLost tells when the journal writer last lost a line (default: Journal.LastLost).
+	JournalLost func() time.Time
+	// Disk tells how full the data disk is, in percent; nil or ok false: unknown (not Linux).
+	Disk func() (usedPct int, ok bool)
 }
 
 // AutoBan reads and changes the thresholds of the automatic bans.
@@ -146,6 +155,9 @@ func New(cfg Config, deps Deps) (http.Handler, error) {
 	}
 	if deps.Now == nil {
 		deps.Now = time.Now
+	}
+	if deps.JournalLost == nil {
+		deps.JournalLost = deps.Journal.LastLost
 	}
 	h := &handler{cfg: cfg, deps: deps, tokenSum: sha256.Sum256([]byte(cfg.Token)), nodeFetch: make(chan struct{}, 8),
 		limiter: ratelimit.New(requestsPerHour, deps.Now), streams: make(chan struct{}, maxStreams)}
@@ -512,8 +524,11 @@ func (h *handler) index(w http.ResponseWriter, r *http.Request) {
 		views[i].Series = fleetSeries(fleetPoints[v.ID], names, cr, start)
 		views[i].Chart = stackedChart(views[i].Series, cr.n, kind)
 	}
+	check := h.checkInput(ctx, now, views, live.OK)
+	todo := attention(check)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := page.Execute(w, map[string]any{
+		"Status": statusLine(len(views), online, nodes, len(todo)), "Check": todo,
 		"Fleets": views, "Nodes": nodes, "DeviceCount": deviceCount, "Online": online, "Now": now,
 		"MaxFleets": h.cfg.MaxFleets, "NodesPerFleet": h.cfg.NodesPerFleet, "CSRF": whoOf(r).csrf, "Admin": whoOf(r).role == roleAdmin,
 		"Month": monthTotal, "SharedMonth": sharedTotal, "Kind": kind, "UpNow": upNow, "Live": live.OK, "Deleted": deleted, "DeletedShared": deletedShared,

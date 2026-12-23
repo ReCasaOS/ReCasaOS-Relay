@@ -37,6 +37,7 @@ type Writer struct {
 
 	ch      chan Entry
 	dropped atomic.Int64
+	lostAt  atomic.Int64 // UnixNano of the last line dropped or not written; 0: none
 	quit    chan struct{}
 	done    chan struct{}
 	once    sync.Once
@@ -85,7 +86,20 @@ func (w *Writer) Write(e Entry) {
 	case w.ch <- e:
 	default:
 		w.dropped.Add(1)
+		w.lostAt.Store(w.now().UnixNano())
 	}
+}
+
+// LastLost is when a line was last dropped or failed to be written, zero if none since Open: the
+// admin page reads it from another goroutine.
+func (w *Writer) LastLost() time.Time {
+	if w == nil {
+		return time.Time{}
+	}
+	if n := w.lostAt.Load(); n != 0 {
+		return time.Unix(0, n).UTC()
+	}
+	return time.Time{}
 }
 
 func (w *Writer) stamp(e *Entry) {
@@ -191,12 +205,16 @@ func (w *Writer) line(e Entry) bool {
 		w.report(w.rotate(day))
 	}
 	if w.f == nil {
+		w.lostAt.Store(w.now().UnixNano())
 		return false
 	}
 	w.buf.Reset()
 	w.enc.Encode(e) // an Entry always encodes
 	n, err := w.out.Write(w.buf.Bytes())
 	w.report(err)
+	if err != nil {
+		w.lostAt.Store(w.now().UnixNano())
+	}
 	// Sweep as soon as the total crosses the cap, not only once a minute.
 	if w.maxSize > 0 && w.total <= w.maxSize && w.total+int64(n) > w.maxSize {
 		w.sweepDue = true
