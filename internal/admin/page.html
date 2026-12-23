@@ -201,6 +201,9 @@ document.querySelectorAll('details[data-id]').forEach(function (d) {
     try { sessionStorage.setItem('admin-open', JSON.stringify(ids)) } catch (e) {}
   })
 })
+// A link from the list above (#fleet-ID) lands on that fleet: open it.
+var target = location.hash && document.getElementById(location.hash.slice(1))
+if (target && target.tagName === 'DETAILS') target.open = true
 </script>
 </body>
 </html>

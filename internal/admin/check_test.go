@@ -115,7 +115,8 @@ func TestIndexShowsStatusAndPoints(t *testing.T) {
 	body := get(t, e, "/admin/")
 	// setup() has no journal writer: that is one point; the expired key of b-one is the other.
 	for _, want := range []string{`id="check"`, "2 fleets, 1 of 2 boxes online. 2 things to check.", "The journal is off",
-		`<a href="#fleet-aaaa">Fleet aaaa: 1 node key expired`, `<details data-id="aaaa" id="fleet-aaaa"`} {
+		`<a href="#fleet-aaaa">Fleet aaaa: 1 node key expired`, `<details data-id="aaaa" id="fleet-aaaa"`,
+		"if (target && target.tagName === 'DETAILS') target.open = true"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
