@@ -38,7 +38,8 @@ button.q:hover { background:none; color:var(--accent); text-decoration:underline
 <div class="t"><h1>Relay journal</h1><span class="mut xs">Visitors of shared apps, requests to the relay, relay events and service messages, newest first. Times in UTC.</span></div>
 <a class="chip" href="/admin/">Relay admin</a>
 <a class="chip" href="/admin/protection">Protection</a>
-</div>
+{{if .Admin}}<a class="chip" href="/admin/access">Access</a>
+{{end}}</div>
 {{define "line"}}<div class="ln {{.Class}}" data-time="{{.Time}}"><span class="tm" title="{{.Time}}">{{.When}}</span><span class="src {{.Src}}">{{.Src}}</span><span class="ip">{{if .IP}}{{if .Flag}}<span class="fl" title="{{.Country}}">{{.Flag}}</span> {{end}}<button type="button" class="q">{{.IP}}</button>{{end}}</span><span class="host">{{if .Host}}<button type="button" class="q">{{.Host}}</button>{{end}}</span><span class="tx">{{.Text}}</span></div>{{end}}
 <section class="card">
 <form id="filters" method="get" action="/admin/journal" class="filters">

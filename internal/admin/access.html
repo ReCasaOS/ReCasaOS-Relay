@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relay access</title>
+<style>
+{{template "css"}}
+.card { margin-bottom:1rem; }
+.card .bd { overflow-x:auto; }
+td.wrap { white-space:normal; min-width:14rem; }
+.fields { display:grid; grid-template-columns:repeat(auto-fit, minmax(12rem, 1fr)); gap:.625rem .75rem; padding:.625rem 1rem; }
+.fields label { display:flex; flex-direction:column; gap:.25rem; color:var(--mut); font-size:.75rem; font-weight:600; }
+.fields input, .fields select { height:2.25rem; padding:0 .75rem; border:1px solid var(--line); border-radius:.625rem; background:var(--bg); color:var(--fg); font:inherit; font-weight:400; }
+.fields .act { display:flex; align-items:flex-end; }
+.fields .act button { height:2.25rem; border-radius:1.125rem; padding:0 .875rem; }
+.new { border-color:var(--ok); }
+.new code { display:block; margin-top:.5rem; padding:.5rem .75rem; border-radius:.5rem; background:var(--tint); user-select:all; overflow-wrap:anywhere; }
+</style>
+</head>
+<body>
+<div class="head">
+<span class="tile" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M15 8l2 2"/></svg></span>
+<div class="t"><h1>Relay access</h1><span class="mut xs">Who may open these pages, and what was done in them. Signed in as <b>{{.Me}}</b>.</span></div>
+<a class="chip" href="/admin/journal">Journal</a>
+<a class="chip" href="/admin/protection">Protection</a>
+<a class="chip" href="/admin/">Relay admin</a>
+</div>
+{{with .Created}}<section class="card new" id="new"><div class="pad">
+<p><b>Token for {{.Name}}.</b> It is shown this once: copy it now. It goes in the password field of the sign-in box; the user name is ignored.</p>
+<code id="new-token">{{.Token}}</code>
+</div></section>{{end}}
+
+<section class="card" id="tokens">
+<div class="hd"><h2>Tokens</h2><span class="chip">{{len .Tokens}}</span></div>
+<div class="bd">
+<p class="mut">A reader sees every page and the live journal, and can change nothing. The token of the server's <code>.env</code> file (<code>ADMIN_TOKEN</code>, shown as <b>env</b> below) is not listed: only that file changes it.</p>
+{{if .Tokens}}<table>
+<tr><th>Name</th><th>Role</th><th>Created</th><th>Expires</th><th>Last used</th><th></th></tr>
+{{range .Tokens}}<tr data-token="{{.ID}}"><td class="n">{{.Name}}{{if .Mine}} <span class="chip">you</span>{{end}}</td><td class="mut">{{.Role}}</td>
+<td class="mut">{{ago .Created $.Now}}</td>
+<td class="mut">{{if .Expires.IsZero}}never{{else if .Expired}}<span class="err">expired</span>{{else}}{{until .Expires $.Now}}{{end}}</td>
+<td class="mut">{{if .LastUsed.IsZero}}never{{else}}{{ago .LastUsed $.Now}}{{end}}</td>
+<td class="r">{{if not .Mine}}<form method="post" action="/admin/access/tokens/{{.ID}}/revoke" onsubmit="return confirm('Revoke {{.Name}}?')"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button>Revoke</button></form>{{end}}</td></tr>
+{{end}}</table>{{else}}<p class="mut">No named token: only <code>ADMIN_TOKEN</code> opens these pages.</p>{{end}}
+</div>
+<div class="bd">
+<form method="post" action="/admin/access/tokens" style="display:block"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<div class="fields">
+<label>Name<input name="name" required maxlength="64" placeholder="who holds it"></label>
+<label>Role<select name="role"><option value="reader">reader (read only)</option><option value="admin">admin</option></select></label>
+<label>Lifetime<select name="days">{{range .Days}}<option value="{{.}}"{{if eq . 30}} selected{{end}}>{{if .}}{{.}} days{{else}}no end{{end}}</option>{{end}}</select></label>
+<div class="act"><button class="plain">Create token</button></div>
+</div></form>
+</div>
+</section>
+
+<section class="card" id="activity">
+<div class="hd"><h2>Activity</h2><span class="mut xs">the last {{.Shown}} actions, kept 90 days · times in UTC</span></div>
+<div class="bd">
+<form method="get" action="/admin/access" class="fields" style="display:grid">
+<label>Action<select name="action"><option value="">all</option>{{range .ActionNames}}<option value="{{.}}"{{if eq . $.Action}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+<div class="act"><button class="plain">Show</button></div>
+</form>
+{{if .Actions}}<table>
+<tr><th>When</th><th>Token</th><th>From</th><th>Action</th><th>Target</th><th>Detail</th></tr>
+{{range .Actions}}<tr data-action="{{.Action}}"><td class="mut">{{.At.Format "2006-01-02 15:04:05"}}</td><td class="n">{{.Token}}</td><td class="mut"><code>{{.IP}}</code></td>
+<td>{{.Action}}</td><td><code>{{.Target}}</code></td><td class="mut wrap">{{.Detail}}</td></tr>
+{{end}}</table>{{else}}<p class="mut">No action{{if .Action}} of this kind{{end}} in the last 90 days.</p>{{end}}
+</div>
+</section>
+{{if .Version}}<footer class="mut xs foot">relay {{.Version}}</footer>{{end}}
+</body>
+</html>

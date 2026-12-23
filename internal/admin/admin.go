@@ -1,5 +1,6 @@
 // Package admin is a small operator page under /admin: the fleets and nodes of this relay, and the
-// two deletions an operator may need. It is mounted only when ADMIN_TOKEN is set.
+// two deletions an operator may need. It is mounted only when ADMIN_TOKEN is set; named tokens,
+// admins or readers, are made from /admin/access.
 package admin
 
 import (
@@ -133,7 +134,6 @@ type handler struct {
 	cfg       Config
 	deps      Deps
 	tokenSum  [32]byte
-	csrf      string
 	nodeFetch chan struct{} // bounds the Headscale calls of one page load
 	limiter   *ratelimit.Limiter
 	streams   chan struct{} // live journals open
@@ -147,9 +147,7 @@ func New(cfg Config, deps Deps) (http.Handler, error) {
 	if deps.Now == nil {
 		deps.Now = time.Now
 	}
-	sum := sha256.Sum256([]byte("csrf:" + cfg.Token))
-	h := &handler{cfg: cfg, deps: deps, tokenSum: sha256.Sum256([]byte(cfg.Token)),
-		csrf: hex.EncodeToString(sum[:]), nodeFetch: make(chan struct{}, 8),
+	h := &handler{cfg: cfg, deps: deps, tokenSum: sha256.Sum256([]byte(cfg.Token)), nodeFetch: make(chan struct{}, 8),
 		limiter: ratelimit.New(requestsPerHour, deps.Now), streams: make(chan struct{}, maxStreams)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /admin/{$}", h.index)
@@ -175,11 +173,16 @@ func New(cfg Config, deps Deps) (http.Handler, error) {
 	mux.HandleFunc("POST /admin/protection/community/allow", h.allowCommunity)
 	mux.HandleFunc("POST /admin/protection/asn/{asn}/ban", h.banASN)
 	mux.HandleFunc("POST /admin/protection/names/{name}/{action}", h.nameAction) // suspend, resume
+	mux.HandleFunc("GET /admin/access", h.access)
+	mux.HandleFunc("POST /admin/access/tokens", h.createToken)
+	mux.HandleFunc("POST /admin/access/tokens/{id}/revoke", h.revokeToken)
 	return h.guard(mux), nil
 }
 
-// guard asks for the token (HTTP Basic: any user name, the token as password), and for the CSRF
-// field on POSTs: the browser resends Basic credentials to any site that makes it post here.
+// guard asks for a token (HTTP Basic: any user name, the token as password): ADMIN_TOKEN or a named
+// token of /admin/access. A reader may only read: every POST and /admin/access answer 403. POSTs
+// carry the CSRF field of the token presented: the browser resends Basic credentials to any site
+// that makes it post here.
 func (h *handler) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -191,8 +194,21 @@ func (h *handler) guard(next http.Handler) http.Handler {
 			return
 		}
 		_, pass, ok := r.BasicAuth()
-		got := sha256.Sum256([]byte(pass))
-		if !ok || subtle.ConstantTimeCompare(got[:], h.tokenSum[:]) != 1 {
+		var me who
+		if ok {
+			var err error
+			if me, ok, err = h.identify(r.Context(), pass); err != nil {
+				log.Printf("admin: admin tokens: %v", err)
+				// Counted like a failure: a store fault must not lift the limit.
+				if ok, _ := h.limiter.Allow(ip); !ok {
+					http.Error(w, "too many requests", http.StatusTooManyRequests)
+					return
+				}
+				http.Error(w, "store error", http.StatusInternalServerError)
+				return
+			}
+		}
+		if !ok {
 			// A refusal here means the limiter is full of other addresses: fail closed, not an unlimited 401.
 			if ok, _ := h.limiter.Allow(ip); !ok {
 				http.Error(w, "too many requests", http.StatusTooManyRequests)
@@ -202,9 +218,13 @@ func (h *handler) guard(next http.Handler) http.Handler {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+		if me.role != roleAdmin && (r.Method == http.MethodPost || r.URL.Path == "/admin/access" || strings.HasPrefix(r.URL.Path, "/admin/access/")) {
+			http.Error(w, "forbidden: this token may only read", http.StatusForbidden)
+			return
+		}
 		if r.Method == http.MethodPost {
 			r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
-			if subtle.ConstantTimeCompare([]byte(r.PostFormValue("csrf")), []byte(h.csrf)) != 1 {
+			if subtle.ConstantTimeCompare([]byte(r.PostFormValue("csrf")), []byte(me.csrf)) != 1 {
 				// The protection routes answer 403; the older ones keep the 400 their callers know.
 				if strings.HasPrefix(r.URL.Path, "/admin/protection/") {
 					http.Error(w, "forbidden", http.StatusForbidden)
@@ -214,8 +234,78 @@ func (h *handler) guard(next http.Handler) http.Handler {
 				return
 			}
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), whoKey{}, me)))
 	})
+}
+
+const (
+	roleAdmin  = "admin"
+	roleReader = "reader"
+)
+
+// who is the token a request came with: "env" for ADMIN_TOKEN (id 0), else a named token.
+type who struct {
+	id               int64
+	name, role, csrf string
+}
+
+type whoKey struct{}
+
+func whoOf(r *http.Request) who {
+	me, _ := r.Context().Value(whoKey{}).(who)
+	return me
+}
+
+// identify compares pass with ADMIN_TOKEN, then with every active named token, in constant time.
+// The CSRF value is derived from the token presented, so one token's form cannot post with another.
+func (h *handler) identify(ctx context.Context, pass string) (who, bool, error) {
+	got := sha256.Sum256([]byte(pass))
+	csrf := sha256.Sum256([]byte("csrf:" + pass))
+	me := who{name: "env", role: roleAdmin, csrf: hex.EncodeToString(csrf[:])}
+	// First, so a store failure never locks out the token of the .env file.
+	if subtle.ConstantTimeCompare(got[:], h.tokenSum[:]) == 1 {
+		return me, true, nil
+	}
+	ts, err := h.deps.Store.AdminTokens(ctx)
+	if err != nil {
+		return who{}, false, err
+	}
+	hash, match := []byte(hex.EncodeToString(got[:])), -1
+	for i, t := range ts { // no early exit
+		if subtle.ConstantTimeCompare([]byte(t.Hash), hash) == 1 {
+			match = i
+		}
+	}
+	now := h.deps.Now()
+	if match < 0 || (!ts[match].Expires.IsZero() && !now.Before(ts[match].Expires)) {
+		return who{}, false, nil
+	}
+	t := ts[match]
+	if now.Sub(t.LastUsed) >= time.Minute { // the page reloads every 15 s: one write a minute is enough
+		if err := h.deps.Store.TouchAdminToken(context.WithoutCancel(ctx), t.ID, now); err != nil {
+			log.Printf("admin: token %d: last used: %v", t.ID, err)
+		}
+	}
+	me.id, me.name, me.role = t.ID, t.Name, t.Role
+	return me, true, nil
+}
+
+// active reports whether the token of me still opens the pages: a live journal checks it at each
+// heartbeat, so a revocation also ends the streams already open. A store error keeps the stream.
+func (h *handler) active(ctx context.Context, me who) bool {
+	if me.id == 0 {
+		return true // ADMIN_TOKEN
+	}
+	ts, err := h.deps.Store.AdminTokens(ctx)
+	if err != nil {
+		return true
+	}
+	for _, t := range ts {
+		if t.ID == me.id {
+			return t.Expires.IsZero() || h.deps.Now().Before(t.Expires)
+		}
+	}
+	return false
 }
 
 // client is the address the rate limit counts: the one `front` set, else the TCP peer.
@@ -425,7 +515,7 @@ func (h *handler) index(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := page.Execute(w, map[string]any{
 		"Fleets": views, "Nodes": nodes, "DeviceCount": deviceCount, "Online": online, "Now": now,
-		"MaxFleets": h.cfg.MaxFleets, "NodesPerFleet": h.cfg.NodesPerFleet, "CSRF": h.csrf,
+		"MaxFleets": h.cfg.MaxFleets, "NodesPerFleet": h.cfg.NodesPerFleet, "CSRF": whoOf(r).csrf, "Admin": whoOf(r).role == roleAdmin,
 		"Month": monthTotal, "SharedMonth": sharedTotal, "Kind": kind, "UpNow": upNow, "Live": live.OK, "Deleted": deleted, "DeletedShared": deletedShared,
 		"Reference": h.cfg.MonthlyReference, "Range": rangeKey,
 		"Names": names, "Banned": banned, "Reserved": sharename.Reserved(), "Version": h.cfg.Version,
@@ -450,6 +540,7 @@ func (h *handler) deleteFleet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		log.Printf("admin: fleet %s deleted", f.ID)
+		h.act(r, "fleet_delete", f.ID, "")
 	}
 	http.Redirect(w, r, "/admin/", http.StatusSeeOther)
 }
@@ -481,6 +572,8 @@ func (h *handler) removeNode(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "upstream error, retry", http.StatusBadGateway)
 				return
 			}
+			// Recorded now: the node is gone from Headscale even if a store row below fails.
+			h.act(r, "node_remove", n.Hostname, "fleet "+f.ID)
 			// A box has no device row and a device no box key: each delete is a no-op for the other.
 			// Dropping the key now (its name cascades to quarantine) closes the tunnel at the next revalidation.
 			for _, del := range []func(context.Context, string) error{h.deps.Store.DeleteDevice, h.deps.Store.DeleteBoxKey} {
@@ -499,9 +592,9 @@ func (h *handler) removeNode(w http.ResponseWriter, r *http.Request) {
 // ban adds a name to the forbidden list and frees it from its holder: its box's tunnel closes at
 // the next revalidation. The name comes from the form (add) or from the path (revoke).
 func (h *handler) ban(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	name, action := r.PathValue("name"), "name_revoke"
 	if name == "" {
-		name = r.PostFormValue("name")
+		name, action = r.PostFormValue("name"), "name_forbid"
 	}
 	if sharename.ValidLabel(name) != nil {
 		http.Error(w, "invalid name", http.StatusBadRequest)
@@ -515,6 +608,7 @@ func (h *handler) ban(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	log.Printf("admin: name %s forbidden", name)
+	h.act(r, action, name, "")
 	http.Redirect(w, r, "/admin/", http.StatusSeeOther)
 }
 
@@ -532,5 +626,6 @@ func (h *handler) unban(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
 	}
+	h.act(r, "name_allow", name, "")
 	http.Redirect(w, r, "/admin/", http.StatusSeeOther)
 }

@@ -666,7 +666,7 @@ func (s *sqlStore) FleetEligible(ctx context.Context, fleetID string, createdBef
 // PruneProtection applies the retention of the contract: accepted connections 24 h, reports 30
 // days, refusal counters 7 days, strikes 30 days after their ban ended (a ban in force keeps
 // its strikes: last_end 0), openers 32 days (enough for "contributed this month"), operator bans
-// once they end.
+// once they end, admin actions after 90 days.
 func (s *sqlStore) PruneProtection(ctx context.Context, now time.Time) error {
 	day := 24 * time.Hour
 	for _, q := range []struct {
@@ -680,6 +680,7 @@ func (s *sqlStore) PruneProtection(ctx context.Context, now time.Time) error {
 		{`DELETE FROM auto_strikes WHERE until <= ?`, now.Add(-30 * day)},
 		{`DELETE FROM community_openers WHERE since < ?`, now.Add(-32 * day)},
 		{`DELETE FROM share_manual WHERE until <> 0 AND until <= ?`, now},
+		{`DELETE FROM admin_actions WHERE at < ?`, now.Add(-AdminActionsKeep)},
 	} {
 		if err := s.exec(ctx, "prune protection", q.sql, ts(q.cut)); err != nil {
 			return err

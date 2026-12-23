@@ -199,7 +199,7 @@ func (h *handler) journal(w http.ResponseWriter, r *http.Request) {
 	for i, s := range journalSources {
 		srcs[i] = src{s.Key, s.Label, len(q.Src) == 0 || slices.Contains(q.Src, s.Key)}
 	}
-	data := map[string]any{"Version": h.cfg.Version, "Sources": srcs, "Q": q.Text, "Problems": q.Problems,
+	data := map[string]any{"Version": h.cfg.Version, "Admin": whoOf(r).role == roleAdmin, "Sources": srcs, "Q": q.Text, "Problems": q.Problems,
 		"Geo": h.deps.Geo != nil && h.deps.Geo.Version() != "", "Range": rg.Key, "Ranges": journalRanges, "Before": v.Get("before")}
 	status := http.StatusOK
 	if rd := h.deps.JournalReader; rd == nil {
@@ -315,6 +315,9 @@ func (h *handler) journalStream(w http.ResponseWriter, r *http.Request) {
 			msg = `data: {"dropped":` + strconv.Itoa(dropped) + "}\n\n"
 			dropped = 0
 		case <-beat.C:
+			if !h.active(ctx, whoOf(r)) { // revoked or expired since the stream opened
+				return
+			}
 			msg = ": ping\n\n"
 		}
 		if !write(msg) {

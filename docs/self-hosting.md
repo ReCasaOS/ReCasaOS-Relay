@@ -366,7 +366,20 @@ A small page at `https://your-relay/admin/` lists the fleets and their nodes (on
 
 The browser asks for a login: any user name, the token as the password. Use it over HTTPS only (section 3), since the token travels with every request. After 120 failed logins from one client address within an hour it answers 429 to that address, even with the right token, until the window frees up; this makes guessing the token impractical, and a long random token is still what protects it. The page shows no fleet secret and no join key: the relay does not keep them. Deleting a fleet takes its boxes off the relay, and each box notices the next time it asks for its state.
 
-Its header links to **Protection** (section 14, "Protection of shared apps") and **Journal** (section 15).
+Its header links to **Protection** (section 14, "Protection of shared apps"), **Journal** (section 15) and, for an admin, **Access**.
+
+### Named tokens and readers
+
+`/admin/access` gives each person their own token instead of sharing `ADMIN_TOKEN`. Create one with a name, a role and a lifetime (7, 30, 90 or 365 days, or no end): the token is shown once, on the page that answers the creation, and only its SHA-256 is stored, so copy it then. It goes in the password field, like `ADMIN_TOKEN`. The list shows each token's role, creation, expiry and last use (written at most once a minute), and revokes any of them except the one you are signed in with. An expired or revoked token is refused like a wrong one, and counts towards the 120 failures an hour.
+
+- **admin**: everything, `/admin/access` included.
+- **reader**: every page and the live journal, nothing else. Its pages show no button or form, any `POST` answers 403, and so does `/admin/access`. A reader sees what the pages show, visitors' and operators' addresses included.
+
+`ADMIN_TOKEN` stays the way in that always works: it is not listed on the page and cannot be revoked there; change it in `.env`. A form only posts with the token it was served to, so a page opened with one token cannot be submitted with another.
+
+### Activity list
+
+Every change made from `/admin` is recorded in `relay.db` with the time, the name of the token that made it (`env` for `ADMIN_TOKEN`), the operator's address, the action and what it applied to: deleting a fleet, removing a node, forbidding, allowing or revoking a share name, the protection actions of section 14, and creating or revoking a token. `/admin/access` shows the latest 200, filterable by action. **The list keeps the operator's address 90 days**, then the relay deletes the entry; tell the people you give a token. The protection actions still write their usual line to the journal (section 15), without the operator's name or address.
 
 If you would rather not expose it, remove `/admin /admin/*` from the `@enrolment` line of your Caddyfile.
 
