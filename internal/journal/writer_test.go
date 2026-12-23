@@ -301,6 +301,30 @@ func TestDropCountKeptWhenNotWritten(t *testing.T) {
 	}
 }
 
+// LastLost is when a line was last lost, for the admin page: zero while every line is written.
+func TestLastLost(t *testing.T) {
+	ok := open(t, t.TempDir(), "share", 168*time.Hour, 1<<30, newClock(noon))
+	ok.Write(Entry{Src: "share"})
+	ok.Close()
+	if !ok.LastLost().IsZero() {
+		t.Fatalf("a healthy writer lost a line at %v", ok.LastLost())
+	}
+	if !(*Writer)(nil).LastLost().IsZero() {
+		t.Fatal("a nil writer lost a line")
+	}
+	g := failGate{open: make(chan struct{})}
+	close(g.open)
+	old := wrapFile
+	wrapFile = func(*os.File) io.Writer { return g }
+	t.Cleanup(func() { wrapFile = old })
+	w := open(t, t.TempDir(), "share", 168*time.Hour, 1<<30, newClock(noon))
+	w.Write(Entry{Src: "share"})
+	w.Close()
+	if w.LastLost().IsZero() {
+		t.Fatal("a failed write is not reported")
+	}
+}
+
 func TestSizeCapDeletesOldestFirst(t *testing.T) {
 	dir := t.TempDir()
 	mkfile(t, dir, "share-2026-11-10.jsonl", 100)

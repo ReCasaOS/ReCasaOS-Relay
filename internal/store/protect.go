@@ -51,7 +51,8 @@ CREATE TABLE IF NOT EXISTS share_feeds (
 	id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, url TEXT NOT NULL, auth_name TEXT NOT NULL, auth_value TEXT NOT NULL,
 	format TEXT NOT NULL, "column" INTEGER NOT NULL, every_s INTEGER NOT NULL, max_entries INTEGER NOT NULL,
 	enabled INTEGER NOT NULL, note TEXT NOT NULL, preset TEXT NOT NULL,
-	last_try INTEGER NOT NULL, last_ok INTEGER NOT NULL, last_error TEXT NOT NULL, count INTEGER NOT NULL
+	last_try INTEGER NOT NULL, last_ok INTEGER NOT NULL, last_error TEXT NOT NULL, count INTEGER NOT NULL,
+	fail_since INTEGER NOT NULL DEFAULT 0
 );`
 
 type Protection struct {
@@ -101,6 +102,7 @@ type Feed struct {
 	Note, Preset                           string
 	LastTry, LastOK                        time.Time
 	LastError                              string
+	FailSince                              time.Time // the first failed try since the last success; zero: none
 	Count                                  int
 }
 
@@ -625,7 +627,7 @@ func (s *sqlStore) DeleteFeed(ctx context.Context, id int64) error {
 
 func (s *sqlStore) Feeds(ctx context.Context) ([]Feed, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, name, url, auth_name, auth_value, format, "column", every_s, max_entries, enabled, note, preset, last_try, last_ok, last_error, count FROM share_feeds ORDER BY id`)
+		`SELECT id, name, url, auth_name, auth_value, format, "column", every_s, max_entries, enabled, note, preset, last_try, last_ok, last_error, count, fail_since FROM share_feeds ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("store: feeds: %w", err)
 	}
@@ -633,11 +635,11 @@ func (s *sqlStore) Feeds(ctx context.Context) ([]Feed, error) {
 	var out []Feed
 	for rows.Next() {
 		var f Feed
-		var en, try, ok int64
-		if err := rows.Scan(&f.ID, &f.Name, &f.URL, &f.AuthName, &f.AuthValue, &f.Format, &f.Column, &f.EverySec, &f.MaxEntries, &en, &f.Note, &f.Preset, &try, &ok, &f.LastError, &f.Count); err != nil {
+		var en, try, ok, fail int64
+		if err := rows.Scan(&f.ID, &f.Name, &f.URL, &f.AuthName, &f.AuthValue, &f.Format, &f.Column, &f.EverySec, &f.MaxEntries, &en, &f.Note, &f.Preset, &try, &ok, &f.LastError, &f.Count, &fail); err != nil {
 			return nil, fmt.Errorf("store: feeds: %w", err)
 		}
-		f.Enabled, f.LastTry, f.LastOK = en != 0, fromTs(try), fromTs(ok)
+		f.Enabled, f.LastTry, f.LastOK, f.FailSince = en != 0, fromTs(try), fromTs(ok), fromTs(fail)
 		out = append(out, f)
 	}
 	return out, rows.Err()
@@ -646,9 +648,10 @@ func (s *sqlStore) Feeds(ctx context.Context) ([]Feed, error) {
 // FeedResult records a fetch attempt at at: errText "" is a success (last_ok, count, error cleared).
 func (s *sqlStore) FeedResult(ctx context.Context, id int64, at time.Time, count int, errText string) error {
 	if errText == "" {
-		return s.exec(ctx, "feed result", `UPDATE share_feeds SET last_try = ?1, last_ok = ?1, count = ?2, last_error = '' WHERE id = ?3`, ts(at), count, id)
+		return s.exec(ctx, "feed result", `UPDATE share_feeds SET last_try = ?1, last_ok = ?1, count = ?2, last_error = '', fail_since = 0 WHERE id = ?3`, ts(at), count, id)
 	}
-	return s.exec(ctx, "feed result", `UPDATE share_feeds SET last_try = ?, last_error = ? WHERE id = ?`, ts(at), errText, id)
+	return s.exec(ctx, "feed result", `UPDATE share_feeds SET last_try = ?1, last_error = ?2, fail_since = CASE WHEN fail_since = 0 THEN ?1 ELSE fail_since END WHERE id = ?3`,
+		ts(at), errText, id)
 }
 
 // FleetEligible: the fleet was created at or before createdBefore and holds at least one share name.

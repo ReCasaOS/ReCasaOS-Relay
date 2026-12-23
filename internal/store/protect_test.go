@@ -500,3 +500,42 @@ func TestAddAutoBanIsCapped(t *testing.T) {
 		t.Fatalf("after the first two ended: ok=%v err=%v", ok, err)
 	}
 }
+
+// FailSince is the first failed try after a success (or since the list was added): repeated failures
+// keep it, a success clears it.
+func TestFeedFailSince(t *testing.T) {
+	ctx := context.Background()
+	s := openTmp(t)
+	id, err := s.AddFeed(ctx, Feed{Name: "f", URL: "https://x", Format: "text", EverySec: 3600, MaxEntries: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failSince := func() time.Time {
+		t.Helper()
+		fs, err := s.Feeds(ctx)
+		if err != nil || len(fs) != 1 {
+			t.Fatalf("feeds = %+v, %v", fs, err)
+		}
+		return fs[0].FailSince
+	}
+	if !failSince().IsZero() {
+		t.Fatal("a new list has a failure")
+	}
+	for _, step := range []struct {
+		at   time.Time
+		err  string
+		want time.Time
+	}{
+		{pt0, "boom", pt0},
+		{pt0.Add(time.Hour), "again", pt0},
+		{pt0.Add(2 * time.Hour), "", time.Time{}},
+		{pt0.Add(3 * time.Hour), "boom", pt0.Add(3 * time.Hour)},
+	} {
+		if err := s.FeedResult(ctx, id, step.at, 1, step.err); err != nil {
+			t.Fatal(err)
+		}
+		if got := failSince(); !got.Equal(step.want) {
+			t.Fatalf("after %q at %v: FailSince = %v, want %v", step.err, step.at, got, step.want)
+		}
+	}
+}

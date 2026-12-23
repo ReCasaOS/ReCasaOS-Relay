@@ -86,6 +86,9 @@ polygon { fill:var(--c); fill-opacity:.75; }
 p.mut { margin:.25rem .25rem .75rem; }
 .foot { margin-top:1.5rem; text-align:center; }
 a.chip { background:var(--accentbg); color:var(--accent); text-decoration:none; }
+.check { margin-bottom:1rem; } .check .pad { display:flex; align-items:center; gap:.625rem; }
+.check ul { margin:0; padding:.5rem 1rem .75rem 2.25rem; border-top:1px solid var(--line); } .check li + li { margin-top:.25rem; }
+.check a { color:var(--fg); } .check a:hover { color:var(--accent); }
 {{end}}{{template "css"}}</style>
 </head>
 <body>
@@ -96,6 +99,10 @@ a.chip { background:var(--accentbg); color:var(--accent); text-decoration:none; 
 <a class="chip" href="/admin/protection">Protection</a>
 {{if .Admin}}<a class="chip" href="/admin/access">Access</a>
 {{end}}</div>
+<section class="card check" id="check">
+<div class="pad"><span class="dot {{if .Check}}off{{else}}on{{end}}" aria-hidden="true"></span><b data-n="status">{{.Status}}</b></div>
+{{if .Check}}<ul>{{range .Check}}<li>{{if .Href}}<a href="{{.Href}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}</li>{{end}}</ul>{{end}}
+</section>
 <div class="stats">
 <div class="stat"><b>{{len .Fleets}} / {{.MaxFleets}}</b><span>fleets</span></div>
 <div class="stat"><b>{{.Online}} / {{.Nodes}}</b><span>nodes online</span></div>
@@ -117,7 +124,7 @@ a.chip { background:var(--accentbg); color:var(--accent); text-decoration:none; 
 </tr>{{end}}
 {{define "cols"}}<tr><th>{{.}}</th><th>Addresses</th><th>State</th><th>Live</th><th class="r">Relayed / month</th><th class="r">Shared</th><th>Key</th><th></th></tr>{{end}}
 {{range .Fleets}}
-<details data-id="{{.ID}}"{{if .Err}} class="bad"{{end}}>
+<details data-id="{{.ID}}" id="fleet-{{.ID}}"{{if .Err}} class="bad"{{end}}>
 <summary>
 <span class="tile s {{if .Err}}g{{else}}v{{end}}" aria-hidden="true">&#9776;</span>
 <span class="id" title="{{.ID}}"><code>{{.ID}}</code></span>
@@ -194,6 +201,15 @@ document.querySelectorAll('details[data-id]').forEach(function (d) {
     try { sessionStorage.setItem('admin-open', JSON.stringify(ids)) } catch (e) {}
   })
 })
+// A link from the list above (#fleet-ID) lands on that fleet: open it.
+var target = location.hash && document.getElementById(location.hash.slice(1))
+if (target && target.tagName === 'DETAILS') target.open = true
+// And on a click, which changes the hash without a load (or not at all on a second click).
+document.querySelectorAll('#check a[href^="#fleet-"]').forEach(function (a) {
+  a.addEventListener('click', function () { var d = document.getElementById(a.getAttribute('href').slice(1)); if (d) d.open = true })
+})
+// Once: the reload keeps the hash, which would reopen a fleet the operator folded.
+if (target) history.replaceState(null, '', location.pathname + location.search)
 </script>
 </body>
 </html>

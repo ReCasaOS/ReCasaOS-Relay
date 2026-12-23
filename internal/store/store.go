@@ -268,15 +268,19 @@ func Open(path string) (Store, error) {
 	}
 	// CREATE TABLE IF NOT EXISTS leaves the table of an older database as it is: its fleets get
 	// the columns added since, empty.
-	for _, column := range []string{"origin", "origin48"} {
+	for _, c := range []struct{ table, column, def string }{
+		{"fleets", "origin", "TEXT NOT NULL DEFAULT ''"},
+		{"fleets", "origin48", "TEXT NOT NULL DEFAULT ''"},
+		{"share_feeds", "fail_since", "INTEGER NOT NULL DEFAULT 0"},
+	} {
 		var has int
-		err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('fleets') WHERE name = ?`, column).Scan(&has)
+		err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, c.table, c.column).Scan(&has)
 		if err == nil && has == 0 {
-			_, err = db.Exec(`ALTER TABLE fleets ADD COLUMN ` + column + ` TEXT NOT NULL DEFAULT ''`)
+			_, err = db.Exec(`ALTER TABLE ` + c.table + ` ADD COLUMN ` + c.column + ` ` + c.def)
 		}
 		if err != nil {
 			db.Close()
-			return nil, fmt.Errorf("store: migrate: fleets.%s: %w", column, err)
+			return nil, fmt.Errorf("store: migrate: %s.%s: %w", c.table, c.column, err)
 		}
 	}
 	return &sqlStore{db}, nil

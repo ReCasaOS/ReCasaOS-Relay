@@ -210,7 +210,8 @@ func run() error {
 	var adminH http.Handler
 	stopStreams := make(chan struct{}) // closed by srv.Shutdown: the live journals must not hold it
 	if tok := os.Getenv("ADMIN_TOKEN"); tok != "" {
-		deps := admin.Deps{Store: st, Headscale: hs, Remover: remover, Journal: jw, Shutdown: stopStreams, AutoBan: adminAutoBan}
+		deps := admin.Deps{Store: st, Headscale: hs, Remover: remover, Journal: jw, Shutdown: stopStreams, AutoBan: adminAutoBan,
+			Disk: func() (int, bool) { return diskUsed(filepath.Dir(storePath)) }}
 		// Read by /admin/journal: ours and front's (ingested) in /data/logs, share's volume; set empty: off.
 		if dirs := readDirs(lookupenv("LOG_READ_DIRS", "/data/logs,/logs/share")); dirs != nil {
 			deps.JournalReader = &journal.Reader{Dirs: dirs}
